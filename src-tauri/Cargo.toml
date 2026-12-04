@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.8.3"
+version = "0.9.0"
 description = "Markdown notebook with an encrypted vault and project documents for AI coding"
 authors = ["Samuel Xing (XING GUIYU)"]
 license = "AGPL-3.0-only"
@@ -64,7 +64,7 @@ objc2-web-kit = { version = "0.3", features = ["WKWebView", "objc2-app-kit"] }
 block2 = "0.6"
 objc2 = "0.6"
 objc2-core-foundation = { version = "0.3", features = ["CFCGTypes"] }
-objc2-foundation = { version = "0.3", features = ["NSString", "NSError"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSError", "NSURL", "NSFileManager"] }
 objc2-local-authentication = { version = "0.3", features = ["LAContext", "LAError", "block2"] }
 objc2-vision = { version = "0.3", features = ["VNRequest", "VNRecognizeTextRequest", "VNRequestHandler", "VNObservation", "VNTypes", "objc2-core-foundation", "block2"] }
 

@@ -36,8 +36,13 @@ fn default_root(app: &AppHandle) -> Result<PathBuf, String> {
         .join("Cloud Notebook"))
 }
 
-/// iCloud Drive 里的笔记库位置；放在这里由系统负责多台 Mac 之间同步
+/// 放进 iCloud 时笔记库的位置：
+/// 有应用自己的 iCloud 容器（iPhone 版运行过）就用它，iPhone、iPad、Mac 共用一份；
+/// 没有就退回 iCloud 云盘里的普通文件夹，那只能在几台 Mac 之间同步。
 fn icloud_root(app: &AppHandle) -> Result<PathBuf, String> {
+    if let Some(dir) = crate::icloud::documents() {
+        return Ok(dir);
+    }
     Ok(app
         .path()
         .home_dir()
@@ -47,6 +52,22 @@ fn icloud_root(app: &AppHandle) -> Result<PathBuf, String> {
 
 /// 笔记库根目录：用户选过就用配置里的，否则是「文稿/Cloud Notebook」
 pub fn root(app: &AppHandle) -> Result<PathBuf, String> {
+    // iPhone / iPad：能用 iCloud 就放在应用的 iCloud 容器里，和其它设备是同一份；
+    // 不能用（没登录 iCloud、关了 iCloud 云盘）就放在应用自己的目录，只在本机。
+    // 不看配置文件里记的路径：容器和应用目录的绝对路径重装后会变。
+    #[cfg(target_os = "ios")]
+    {
+        let dir = match crate::icloud::documents() {
+            Some(d) => d,
+            None => default_root(app)?,
+        };
+        if !dir.exists() {
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        }
+        return Ok(dir);
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
     let dir = fs::read_to_string(config_file(app)?)
         .ok()
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
@@ -59,6 +80,7 @@ pub fn root(app: &AppHandle) -> Result<PathBuf, String> {
         crate::guide::install(&dir, crate::i18n::current())?;
     }
     Ok(dir)
+    }
 }
 
 #[derive(Serialize)]
@@ -66,6 +88,8 @@ pub struct VaultInfo {
     root: String,
     icloud: String,
     icloud_available: bool,
+    /// iCloud 位置是应用自己的容器（和 iPhone 共用），而不是 iCloud 云盘里的普通文件夹
+    icloud_shared: bool,
 }
 
 #[tauri::command]
@@ -73,7 +97,8 @@ pub async fn vault_info(app: AppHandle) -> Result<VaultInfo, String> {
     let icloud = icloud_root(&app)?;
     Ok(VaultInfo {
         root: root(&app)?.to_string_lossy().into(),
-        icloud_available: icloud.parent().is_some_and(|p| p.exists()),
+        icloud_available: crate::icloud::documents().is_some() || icloud.parent().is_some_and(|p| p.exists()),
+        icloud_shared: crate::icloud::documents().is_some(),
         icloud: icloud.to_string_lossy().into(),
     })
 }
@@ -628,11 +653,15 @@ pub fn watch(app: &AppHandle) -> Result<(), String> {
     use tauri::Emitter;
 
     let dir = root(app)?;
+    // 笔记库在 iCloud 里：把还只在云端的文件都叫下来，下载好一个，下面的监听就通知界面一次
+    let cloud_dir = dir.clone();
+    std::thread::spawn(move || crate::icloud::download_all(&cloud_dir));
     let handle = app.clone();
     let mut seen = std::collections::HashMap::new();
     let mut debouncer = new_debouncer(std::time::Duration::from_millis(300), move |res| {
         if let Ok(events) = res {
             let events: Vec<notify_debouncer_mini::DebouncedEvent> = events;
+            events.iter().for_each(|e| crate::icloud::fetch_if_placeholder(&e.path));
             // 只改了元数据（iCloud、Spotlight、备份软件给文件打标记）的事件不算变化：
             // 否则每次同步读完文件又被通知「变了」，同步就一轮接一轮停不下来
             let events: Vec<_> = events.into_iter().filter(|e| really_changed(&mut seen, &e.path)).collect();

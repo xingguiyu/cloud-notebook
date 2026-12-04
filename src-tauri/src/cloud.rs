@@ -93,5 +93,5 @@ pub async fn cloud_root_info(app: AppHandle) -> Result<RootInfo, String> {
     let synced_home_dir = ["Documents", "Desktop"].iter().any(|d| {
         path.starts_with(&format!("{home}/{d}")) && std::path::Path::new(&format!("{cloud_docs}/{d}")).exists()
     });
-    Ok(RootInfo { path, icloud: in_mobile || synced_home_dir })
+    Ok(RootInfo { path, icloud: in_mobile || synced_home_dir || crate::icloud::contains(&root) })
 }

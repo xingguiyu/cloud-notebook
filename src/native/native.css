@@ -213,3 +213,49 @@ button {
   font: 12px var(--font-mono);
   word-break: break-all;
 }
+
+/*
+ * 触屏设备（iPhone、iPad）：网页后面没有半透明的窗口材质可透，
+ * 侧边栏的「透明」要落在一块实色底上，否则深色模式下是白底浅字。
+ */
+:root.touch {
+  --touch-base: #f2f2f4;
+}
+@media (prefers-color-scheme: dark) {
+  :root.touch:not([data-appearance='light']) {
+    --touch-base: #151517;
+  }
+}
+:root.touch[data-appearance='dark'] {
+  --touch-base: #151517;
+}
+:root.touch,
+:root.touch body {
+  background: var(--touch-base);
+  /* 整页不跟着手指橡皮筋回弹，只有各栏自己滚动 */
+  overscroll-behavior: none;
+}
+:root.touch * {
+  -webkit-tap-highlight-color: transparent;
+}
+/* 输入框字号小于 16px 时，iOS 会在聚焦时自动放大整页 */
+:root.touch input,
+:root.touch textarea,
+:root.touch select {
+  font-size: 16px;
+}
+/* 键盘弹出时界面只占看得见的那一块（--vvh 由 main.ts 跟着键盘更新） */
+:root.touch #app {
+  height: var(--vvh, 100%);
+}
+/* 键盘在的时候底部已经不是屏幕底边，不用再让开底部的横条 */
+:root.touch.kb .format-bar {
+  bottom: 8px !important;
+}
+/* 弹出的设置等面板：让开状态栏，两边留边 */
+:root.touch .sheet {
+  margin-top: calc(env(safe-area-inset-top) + 10px);
+  width: min(640px, calc(100vw - 24px));
+  max-height: calc(var(--vvh, 100vh) - env(safe-area-inset-top) - 30px);
+  box-sizing: border-box;
+}

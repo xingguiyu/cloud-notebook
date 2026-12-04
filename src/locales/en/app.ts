@@ -138,6 +138,7 @@ const dict: Record<string, string> = {
   '拖动调整宽度，双击恢复默认': 'Drag to resize, double-click to reset',
   '分类': 'Categories',
   '搜索全部笔记 ⇧⌘F': 'Search all notes ⇧⌘F',
+  '搜索全部笔记': 'Search all notes',
   '新建笔记 ⌘N': 'New Note ⌘N',
   '排序方式': 'Sort By',
   '无内容': 'No content',

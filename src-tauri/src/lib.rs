@@ -3,6 +3,7 @@ mod export;
 mod google;
 pub mod i18n;
 mod guide;
+mod icloud;
 mod imagehost;
 mod kdf;
 mod index;
@@ -354,9 +355,13 @@ pub fn run() {
             }
             #[cfg(desktop)]
             app.set_menu(build_menu(app.handle())?)?;
-            if let Err(e) = vault::watch(app.handle()) {
-                log::warn!("笔记库监听启动失败: {e}");
-            }
+            // iPhone 上找 iCloud 容器可能要等系统一会儿，不能占着主线程
+            let watch_handle = app.handle().clone();
+            std::thread::spawn(move || {
+                if let Err(e) = vault::watch(&watch_handle) {
+                    log::warn!("笔记库监听启动失败: {e}");
+                }
+            });
             // 开发自测：CN_PDF_TEST=输出路径 时只导出一份样例 PDF 然后退出，不显示窗口
             #[cfg(debug_assertions)]
             if let Ok(out) = std::env::var("CN_PDF_TEST") {

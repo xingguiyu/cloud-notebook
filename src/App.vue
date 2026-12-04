@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
+import { isMobile } from './platform'
 import { vault, parseTags, plainInline, noteTitle, noteExcerpt, noteImages, resolveAsset, type Entry } from './vault'
 import { popupMenu, type MenuSpec } from './native/menu'
 import { DOC_STATUSES, bodyOf, docStatus, frontSet, isRetired, withFront, type DocStatus } from './front'
@@ -668,10 +669,38 @@ const viewTitle = computed(() => {
 })
 
 // ---- 手机：一次只显示一栏（侧边栏 → 笔记列表 → 编辑），像系统的导航栈 ----
-const phoneQuery = window.matchMedia('(max-width: 700px)')
+// 宽度分三档，随窗口实时变化（折叠屏开合、转屏、iPad 分屏都会改变宽度）：
+//   窄（< 600）：一次一栏 —— 普通 iPhone，折叠屏合上时的外屏
+//   中（600–999，只在触屏设备上）：笔记列表 + 编辑两栏，侧边栏是从左边滑出的抽屉 —— 折叠屏展开后的内屏、iPad 竖屏
+//   宽：桌面的三栏
+const phoneQuery = window.matchMedia('(max-width: 599px)')
+const midQuery = window.matchMedia('(min-width: 600px) and (max-width: 999px)')
+/** 中档里偏窄的一段（内屏竖着拿）：证件夹的三栏放不下，按一次一栏显示 */
+const slimQuery = window.matchMedia('(max-width: 799px)')
 const phone = ref(phoneQuery.matches)
-phoneQuery.addEventListener('change', (e) => (phone.value = e.matches))
+const mid = ref(isMobile && midQuery.matches)
+const slim = ref(slimQuery.matches)
 const mpane = ref<'side' | 'list' | 'editor'>('list')
+/** 中档：侧边栏抽屉是否拉出 */
+const drawer = ref(false)
+phoneQuery.addEventListener('change', (e) => {
+  phone.value = e.matches
+  // 合上折叠屏：正在看的笔记留在眼前，而不是退回列表
+  if (e.matches) mpane.value = current.value && !safeOpen.value ? 'editor' : 'list'
+  drawer.value = false
+})
+midQuery.addEventListener('change', (e) => {
+  mid.value = isMobile && e.matches
+  drawer.value = false
+})
+slimQuery.addEventListener('change', (e) => (slim.value = e.matches))
+// 从抽屉里打开设置后，抽屉不该还盖在设置上面
+watch(() => showSettings.value, (on) => on && (drawer.value = false))
+/** 回到侧边栏：窄屏是切过去，中档是拉出抽屉 */
+function showSide() {
+  if (phone.value) mpane.value = 'side'
+  else if (mid.value) drawer.value = true
+}
 function showNote(p: string) {
   current.value = p
   if (phone.value) mpane.value = 'editor'
@@ -685,6 +714,7 @@ function openSafe(mode: 'safe' | 'projects' = 'safe') {
   safeMode.value = mode
   safeOpen.value = true
   if (phone.value) mpane.value = 'list'
+  drawer.value = false
 }
 
 function selectSystem(v: SystemView) {
@@ -693,6 +723,7 @@ function selectSystem(v: SystemView) {
   folder.value = tag.value = null
   if (v === 'trash') loadTrash()
   if (phone.value) mpane.value = 'list'
+  drawer.value = false
 }
 function selectFolder(p: string | null) {
   if (p === null) return selectSystem('all')
@@ -700,12 +731,14 @@ function selectFolder(p: string | null) {
   folder.value = p
   tag.value = system.value = null
   if (phone.value) mpane.value = 'list'
+  drawer.value = false
 }
 function selectTag(t: string) {
   safeOpen.value = false
   tag.value = t
   folder.value = system.value = null
   if (phone.value) mpane.value = 'list'
+  drawer.value = false
 }
 
 // ---- 加密笔记 ----
@@ -1569,7 +1602,7 @@ onMounted(async () => {
 <template>
   <div
     class="app"
-    :class="[{ 'no-sidebar': !sidebar, 'no-list': !list, phone, resizing }, phone ? 'm-' + mpane : '']"
+    :class="[{ 'no-sidebar': !sidebar && !mid, 'no-list': !list, phone, mid, drawer: mid && drawer, touch: isMobile, resizing }, phone ? 'm-' + mpane : '']"
     :style="{ '--w-sidebar': paneWidth.sidebar + 'px', '--w-list': paneWidth.list + 'px' }"
   >
     <!-- 红绿灯右侧固定的侧边栏开关 -->
@@ -1577,6 +1610,7 @@ onMounted(async () => {
       <PanelLeft :size="18" />
     </button>
 
+    <div v-if="mid && drawer" class="drawer-shade" @click="drawer = false" />
     <!-- 侧边栏：透出窗口 vibrancy -->
     <aside class="sidebar pane">
       <div class="titlebar drag-region" />
@@ -1677,20 +1711,20 @@ onMounted(async () => {
         <span v-else-if="syncState.state === 'error'">{{ /登录已失效|尚未登录/.test(syncState.error ?? '') ? $t('Google 登录已失效，点击重新登录') : $t('同步出错，点击查看') }}</span>
         <span v-else>Google Drive · {{ formatAgo(syncState.last) || $t('已连接') }}</span>
       </div>
-      <div v-if="phone" class="side-foot">
+      <div v-if="phone || mid" class="side-foot">
         <button class="side-item" @click="showSettings = true"><SettingsIcon class="ico muted" :size="17" /><span class="label">{{ $t('设置') }}</span></button>
       </div>
     </aside>
 
-    <div v-if="sidebar && !phone" class="pane-resizer" :class="{ on: resizing === 'sidebar' }" :title="$t('拖动调整宽度，双击恢复默认')" @pointerdown="startResize($event, 'sidebar')" @dblclick="resetPaneWidth('sidebar')" />
+    <div v-if="sidebar && !phone && !mid" class="pane-resizer" :class="{ on: resizing === 'sidebar' }" :title="$t('拖动调整宽度，双击恢复默认')" @pointerdown="startResize($event, 'sidebar')" @dblclick="resetPaneWidth('sidebar')" />
 
-    <SafeView v-if="safeOpen" :key="safeMode" :mode="safeMode" class="safe-host" :phone="phone" @back="mpane = 'side'" />
+    <SafeView v-if="safeOpen" :key="safeMode" :mode="safeMode" class="safe-host" :phone="phone || (mid && slim)" @back="showSide" />
     <template v-else>
     <!-- 笔记列表 -->
     <section class="list pane">
       <div class="titlebar drag-region list-head">
-        <button v-if="phone" class="icon-btn" :title="$t('分类')" @click="mpane = 'side'"><MenuIcon :size="18" /></button>
-        <input ref="searchInput" v-model="query" class="search no-drag" :placeholder="$t('搜索全部笔记 ⇧⌘F')" @keydown.esc="query = ''" />
+        <button v-if="phone || mid" class="icon-btn" :title="$t('分类')" @click="showSide"><MenuIcon :size="18" /></button>
+        <input ref="searchInput" v-model="query" class="search no-drag" :placeholder="isMobile ? $t('搜索全部笔记') : $t('搜索全部笔记 ⇧⌘F')" @keydown.esc="query = ''" />
         <button class="icon-btn no-drag" :title="$t('新建笔记 ⌘N')" @click="newNote()">
           <SquarePen :size="18" />
         </button>
@@ -1764,12 +1798,13 @@ onMounted(async () => {
         />
       </div>
     </section>
-    <div v-if="list && !phone" class="pane-resizer" :class="{ on: resizing === 'list' }" :title="$t('拖动调整宽度，双击恢复默认')" @pointerdown="startResize($event, 'list')" @dblclick="resetPaneWidth('list')" />
+    <div v-if="list && !phone && !mid" class="pane-resizer" :class="{ on: resizing === 'list' }" :title="$t('拖动调整宽度，双击恢复默认')" @pointerdown="startResize($event, 'list')" @dblclick="resetPaneWidth('list')" />
 
     <!-- 编辑区 -->
     <main class="editor">
       <div class="titlebar drag-region editor-head">
         <button v-if="phone" class="icon-btn back-btn" :title="$t('返回')" @click="mpane = 'list'"><ChevronLeft :size="22" /></button>
+        <button v-if="mid && !list" class="icon-btn" :title="$t('分类')" @click="showSide"><MenuIcon :size="18" /></button>
         <button v-if="!phone" class="icon-btn no-drag" :title="list ? $t('隐藏笔记列表 ⌥⌘\\') : $t('显示笔记列表 ⌥⌘\\')" @click="list = !list">
           <Rows3 :size="18" />
         </button>
@@ -1936,7 +1971,8 @@ onMounted(async () => {
 .app.phone .list > * {
   min-width: 0;
 }
-.app.phone .titlebar {
+.app.phone .titlebar,
+.app.touch .titlebar {
   height: calc(48px + env(safe-area-inset-top));
   padding-top: env(safe-area-inset-top);
   box-sizing: border-box;
@@ -1962,11 +1998,11 @@ onMounted(async () => {
   height: 34px;
   font-size: 15px;
 }
-.app.phone .side-foot {
+.side-foot {
   padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
 }
-.app.phone .side-foot .side-item {
+.side-foot .side-item {
   width: 100%;
   border: 0;
   background: none;
@@ -1993,10 +2029,12 @@ onMounted(async () => {
   width: auto;
   top: calc(56px + env(safe-area-inset-top));
 }
-.app.phone .format-bar {
+.app.phone .format-bar,
+.app.touch .format-bar {
   bottom: calc(10px + env(safe-area-inset-bottom));
   max-width: calc(100% - 20px);
   overflow-x: auto;
+  scrollbar-width: none;
 }
 .app.phone .sheet {
   width: 100vw !important;
@@ -2011,6 +2049,95 @@ onMounted(async () => {
 }
 .app.phone .back-btn {
   margin-left: -4px;
+}
+
+/* ---------- 触屏设备（手机、折叠屏、平板）通用 ---------- */
+/* 横着拿时让开屏幕两侧的圆角和传感器 */
+.app.touch {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+/* 没有红绿灯，也没有鼠标悬停 */
+.app.touch .pane-toggle {
+  display: none;
+}
+.app.touch .list-head,
+.app.touch .editor-head,
+.app.touch.no-sidebar .list-head,
+.app.touch.no-sidebar.no-list .editor-head {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.app.touch .safe-host .s-nav .s-head {
+  padding-left: 12px !important;
+}
+.app.touch .side-add {
+  opacity: 1;
+}
+.app.touch .side-item {
+  min-height: 40px;
+  font-size: 15px;
+}
+.app.touch .list-scroll {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.app.touch .icon-btn {
+  min-width: 36px;
+  min-height: 36px;
+}
+
+/* ---------- 中等宽度（折叠屏内屏、iPad 竖屏）：列表 + 编辑，侧边栏是抽屉 ---------- */
+.app.mid > .sidebar {
+  position: fixed;
+  z-index: 40;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(300px, 82vw) !important;
+  padding-left: env(safe-area-inset-left);
+  background: var(--touch-base);
+  border-right: 1px solid var(--border);
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.18);
+  transform: translateX(-105%);
+  transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.app.mid.drawer > .sidebar {
+  transform: none;
+}
+.app.mid > .sidebar > * {
+  min-width: 0;
+}
+.drawer-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: rgba(0, 0, 0, 0.28);
+}
+.app.mid > .list {
+  width: clamp(250px, 40vw, 340px);
+}
+.app.mid > .list > * {
+  min-width: 0;
+}
+/* 问 AI：盖在编辑区右侧，不再把编辑区挤成一条 */
+.app.mid .ai-panel {
+  position: fixed;
+  z-index: 30;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  width: min(420px, 100%);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  box-shadow: 0 0 40px rgba(0, 0, 0, 0.2);
+}
+.app.mid .ProseMirror {
+  padding: 18px 22px 40vh;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app.mid > .sidebar {
+    transition: none;
+  }
 }
 
 .app {

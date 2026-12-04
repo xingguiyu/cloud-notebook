@@ -144,6 +144,9 @@ const dict: Record<string, string> = {
   '放到 iCloud Drive': 'Move to iCloud Drive',
   '选择其他文件夹…': 'Choose Another Folder…',
   '放进 iCloud Drive 后，同一 Apple ID 的多台 Mac 会自动同步。': 'In iCloud Drive, the library syncs automatically across Macs signed in with the same Apple ID.',
+  '笔记放在 iCloud 里，和你的 Mac、iPad 上的 Cloud Notebook 是同一份，由系统自动同步。': 'Your notes are in iCloud. Cloud Notebook on your Mac and iPad uses the same library, and the system keeps it in sync.',
+  '这台设备没有开启 iCloud 云盘，笔记只保存在本机。到系统的「设置 → Apple 账户 → iCloud」里打开 iCloud 云盘，再重新打开 Cloud Notebook。': 'iCloud Drive is off on this device, so notes are stored on this device only. Turn on iCloud Drive in Settings → Apple Account → iCloud, then reopen Cloud Notebook.',
+  '放进 iCloud 后，同一 Apple 账户的 Mac、iPhone、iPad 用的是同一份笔记，由系统自动同步。': 'In iCloud, your Mac, iPhone and iPad on the same Apple Account share one library, and the system keeps it in sync.',
   '本机没有开启 iCloud Drive。': 'iCloud Drive is not turned on for this Mac.',
   '笔记库将切换到：\n{path}\n\n现有笔记会复制过去，原文件夹保留不动。切换后应用会重启。':
     'The library will move to:\n{path}\n\nExisting notes will be copied there, and the original folder is left untouched. The app will restart after switching.',

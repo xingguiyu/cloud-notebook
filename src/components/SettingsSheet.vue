@@ -76,6 +76,7 @@ interface VaultInfo {
   root: string
   icloud: string
   icloud_available: boolean
+  icloud_shared: boolean
 }
 const info = ref<VaultInfo>()
 const copyNotes = ref(true)
@@ -295,14 +296,14 @@ const home = (p: string) => p.replace(/^\/Users\/[^/]+/, '~')
           </select>
         </div>
         <p class="hint indent">{{ $t('切换语言会重新加载窗口。') }}</p>
-        <div class="form-row">
+        <div v-if="!isMobile" class="form-row">
           <label>{{ $t('软件更新') }}</label>
           <div class="update-row">
             <label class="check"><input v-model="prefs.autoUpdate" type="checkbox" /> {{ $t('自动检查新版本') }}</label>
             <button class="btn small" :disabled="updateState.checking" @click="checkForUpdate(true)">{{ updateState.checking ? $t('正在检查…') : $t('立即检查') }}</button>
           </div>
         </div>
-        <p class="hint indent">{{ $t('当前版本 {v}。检查更新时会访问 GitHub，不发送任何笔记内容；更新包校验签名后才会安装。', { v: updateState.current }) }}</p>
+        <p v-if="!isMobile" class="hint indent">{{ $t('当前版本 {v}。检查更新时会访问 GitHub，不发送任何笔记内容；更新包校验签名后才会安装。', { v: updateState.current }) }}</p>
         <div class="form-row">
           <label>{{ $t('新建笔记||设置项') }}</label>
           <div>
@@ -348,7 +349,7 @@ const home = (p: string) => p.replace(/^\/Users\/[^/]+/, '~')
             <span class="val">{{ Math.round(prefs.zoom * 100) }}%</span>
             <button class="btn" @click="zoomBy(1)">+</button>
             <button class="btn" :disabled="prefs.zoom === 1" @click="zoomBy(0)">{{ $t('恢复 100%') }}</button>
-            <span class="hint">{{ $t('⌘+ 放大 · ⌘- 缩小 · ⌥⌘0 恢复') }}</span>
+            <span v-if="!isMobile" class="hint">{{ $t('⌘+ 放大 · ⌘- 缩小 · ⌥⌘0 恢复') }}</span>
           </div>
         </div>
       </div>
@@ -567,6 +568,11 @@ const home = (p: string) => p.replace(/^\/Users\/[^/]+/, '~')
       <!-- 存储与同步 -->
       <div v-else class="pane-body">
         <h3>{{ $t('笔记库位置') }}</h3>
+        <template v-if="isMobile">
+          <p v-if="info?.icloud_shared" class="hint">{{ $t('笔记放在 iCloud 里，和你的 Mac、iPad 上的 Cloud Notebook 是同一份，由系统自动同步。') }}</p>
+          <p v-else class="hint">{{ $t('这台设备没有开启 iCloud 云盘，笔记只保存在本机。到系统的「设置 → Apple 账户 → iCloud」里打开 iCloud 云盘，再重新打开 Cloud Notebook。') }}</p>
+        </template>
+        <template v-else>
         <div class="path selectable">{{ info ? home(info.root) : '…' }}</div>
         <label class="check"><input v-model="copyNotes" type="checkbox" /> {{ $t('切换时复制现有笔记') }}</label>
         <div class="row">
@@ -580,9 +586,13 @@ const home = (p: string) => p.replace(/^\/Users\/[^/]+/, '~')
           <button class="btn" @click="chooseFolder">{{ $t('选择其他文件夹…') }}</button>
         </div>
         <p class="hint">
-          {{ $t('放进 iCloud Drive 后，同一 Apple ID 的多台 Mac 会自动同步。') }}
+          <template v-if="info?.icloud_shared">{{ $t('放进 iCloud 后，同一 Apple 账户的 Mac、iPhone、iPad 用的是同一份笔记，由系统自动同步。') }}</template>
+          <template v-else>
+            {{ $t('放进 iCloud Drive 后，同一 Apple ID 的多台 Mac 会自动同步。') }}
+          </template>
           <template v-if="info && !info.icloud_available">{{ $t('本机没有开启 iCloud Drive。') }}</template>
         </p>
+        </template>
 
         <h3 class="gap">Google Drive <span class="badge-exp">{{ $t('实验性') }}</span></h3>
         <p class="hint">{{ $t('Google Drive 同步还在完善中。建议先保留一份笔记库的备份；遇到异常，回收站和版本历史里可以找回内容。') }}</p>

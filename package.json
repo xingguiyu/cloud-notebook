@@ -11,7 +11,8 @@
     "test": "vitest run",
     "release": "./scripts/release.sh",
     "release:publish": "./scripts/publish.sh",
-    "site:deploy": "./scripts/deploy-site.sh"
+    "site:deploy": "./scripts/deploy-site.sh",
+    "ios:install": "./scripts/ios-install.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

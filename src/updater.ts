@@ -4,6 +4,7 @@
  * 更新包的签名由 Tauri 的更新插件用内置的公钥校验，校验不过不会安装。
  * 「这个版本的更新内容」直接取自随应用打包的更新日志，不用联网。
  */
+import { isMobile } from './platform'
 import { reactive } from 'vue'
 import { getVersion } from '@tauri-apps/api/app'
 import { check, type Update } from '@tauri-apps/plugin-updater'
@@ -69,6 +70,8 @@ export async function startUpdater() {
   store.set(LAST, updateState.current)
   // 第一次安装不弹（没有「上一个版本」）；从旧版本升上来才弹
   if (last && last !== updateState.current) showWhatsNew()
+  // 手机上的新版本由系统（TestFlight / App Store）安装，不自己检查
+  if (isMobile) return
   // 等界面空下来再联网
   window.setTimeout(() => checkForUpdate(false), 15_000)
   window.setInterval(() => checkForUpdate(false), 6 * 3600_000)

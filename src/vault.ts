@@ -32,11 +32,21 @@ export function parseTags(md: string): string[] {
   return [...tags]
 }
 
+const NAMED_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
+/** 把 `&#x20;`、`&amp;` 这类字符引用换回字符。编辑器保存时会把行首、行尾的空格写成 `&#x20;`，不换回来就原样出现在标题里 */
+export function decodeEntities(s: string) {
+  return s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]+));/gi, (all, hex?: string, dec?: string, name?: string) => {
+    if (name) return NAMED_ENTITIES[name.toLowerCase()] ?? all
+    const code = hex ? parseInt(hex, 16) : Number(dec)
+    return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : all
+  })
+}
+
 /** 去掉行内 Markdown 记号（加粗、斜体、代码、链接、转义），标题和文件名用纯文字 */
 export function plainInline(s: string) {
   // 先把反斜杠转义的字符（\*、\_ 等）换成占位符，免得下面去加粗、斜体时把它们当成记号，最后再换回来
   const escaped: string[] = []
-  const held = s.replace(/\\([\\`*_{}\[\]()#+\-.!~|<>])/g, (_, c: string) => `\ue000${escaped.push(c) - 1}\ue001`)
+  const held = decodeEntities(s).replace(/\\([\\`*_{}\[\]()#+\-.!~|<>])/g, (_, c: string) => `\ue000${escaped.push(c) - 1}\ue001`)
   return held
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/<((?:https?:\/\/|mailto:)[^>\s]+|[^>\s@]+@[^>\s]+)>/g, '$1')
@@ -54,7 +64,7 @@ export function noteTitle(path: string, md: string) {
 }
 
 export function noteExcerpt(md: string) {
-  return bodyOf(md)
+  return decodeEntities(bodyOf(md))
     .replace(/^#\s+.+$/m, '')
     .replace(/^```[^\n]*\n[\s\S]*?^```\s*$/gm, '')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, '')

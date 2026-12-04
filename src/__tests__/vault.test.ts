@@ -47,6 +47,12 @@ describe('parseTags', () => {
 })
 
 describe('plainInline', () => {
+  it('字符引用换回字符：编辑器把标题开头的空格写成 &#x20;', () => {
+    expect(plainInline('&#x20;hello  world')).toBe('hello  world')
+    expect(noteTitle('a.md', '# &#x20;hello world\n\n&#x20;hello')).toBe('hello world')
+    expect(noteExcerpt('# t\n\n&#x20;hello &amp; bye &#33;')).toBe('hello & bye')
+    expect(plainInline('a &lt;b&gt; &unknown; &#0; &#xD800;')).toBe('a <b> &unknown; &#0; &#xD800;')
+  })
   it('removes emphasis, strike, highlight and code marks', () => {
     expect(plainInline('**bold** __b2__ ~~gone~~ ==hl== `code`')).toBe('bold b2 gone hl code')
     expect(plainInline('*it* and _it2_')).toBe('it and it2')
