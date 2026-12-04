@@ -154,9 +154,18 @@ fn copy_dir(from: &Path, to: &Path, each: &mut dyn FnMut()) -> Result<(), String
             copy_dir(&src, &dst, each)?;
             continue;
         }
+        // 访达的 .DS_Store、资源分叉 ._xxx、iCloud 的占位文件都不是笔记库的内容，不搬；
+        // iCloud 容器也不让写 .DS_Store（Operation not permitted）
+        let plain = name.to_string_lossy();
+        if plain == ".DS_Store" || plain.starts_with("._") || crate::icloud::placeholder_target(&plain).is_some() {
+            each();
+            continue;
+        }
         if !dst.exists() {
-            let part = to.join(format!(".{}.cn-part", name.to_string_lossy()));
-            let copied = fs::copy(&src, &part).and_then(|_| fs::rename(&part, &dst));
+            let part = to.join(format!(".{plain}.cn-part"));
+            // 只复制内容（读出来再写）：fs::copy 会连扩展属性一起带过去，
+            // 从 iCloud 云盘里拿出来的文件带着系统的同步标记，带进另一个容器会被拒绝
+            let copied = fs::read(&src).and_then(|data| fs::write(&part, data)).and_then(|_| fs::rename(&part, &dst));
             if let Err(err) = copied {
                 let _ = fs::remove_file(&part);
                 return Err(format!("{}: {err}", src.display()));
@@ -725,12 +734,15 @@ mod tests {
         fs::write(from.join("a.md"), "a").unwrap();
         fs::write(from.join("b.md"), "from old").unwrap();
         fs::write(from.join("assets/1.png"), [1u8, 2, 3]).unwrap();
+        fs::write(from.join(".DS_Store"), "junk").unwrap();
+        fs::write(from.join("assets/._1.png"), "junk").unwrap();
         // 新位置已经有一篇同名的（比如手机上写的）：不覆盖
         fs::write(to.join("b.md"), "already there").unwrap();
-        assert_eq!(count_files(&from), 3);
+        assert_eq!(count_files(&from), 5);
         let mut seen = 0;
         copy_dir(&from, &to, &mut || seen += 1).unwrap();
-        assert_eq!(seen, 3);
+        assert_eq!(seen, 5);
+        assert!(!to.join(".DS_Store").exists() && !to.join("assets/._1.png").exists());
         assert_eq!(fs::read_to_string(to.join("a.md")).unwrap(), "a");
         assert_eq!(fs::read_to_string(to.join("b.md")).unwrap(), "already there");
         assert_eq!(fs::read(to.join("assets/1.png")).unwrap(), [1u8, 2, 3]);
