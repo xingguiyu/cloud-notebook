@@ -50,6 +50,13 @@ pub fn download_all(root: &Path) {
     if !contains(root) {
         return;
     }
+    download_tree(root);
+}
+
+/// 同上，但不管目录在不在应用的容器里。搬笔记库时用：旧位置可能在 iCloud 云盘的别处
+/// （比如开了「桌面与文稿」同步的文稿文件夹），里面的文件多半只在云端，要先叫下来才能复制。
+/// 对不在 iCloud 里的文件，系统直接忽略这个请求。
+pub fn download_tree(root: &Path) {
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };

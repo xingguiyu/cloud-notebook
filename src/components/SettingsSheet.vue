@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { ask, message, open } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
@@ -139,6 +140,8 @@ onMounted(async () => {
   await refreshKeys()
 })
 
+/** 正在搬笔记库：已复制 / 总数。只在云端的文件要先下载，可能要等一会儿 */
+const moving = ref<{ done: number; total: number } | null>(null)
 async function switchTo(path: string) {
   const ok = await ask(
     copyNotes.value
@@ -147,10 +150,15 @@ async function switchTo(path: string) {
     { title: t('切换笔记库位置'), kind: 'info', okLabel: t('切换并重启'), cancelLabel: t('取消') },
   )
   if (!ok) return
+  moving.value = { done: 0, total: 0 }
+  const stop = await listen<[number, number]>('vault-move', ({ payload: [done, total] }) => (moving.value = { done, total }))
   try {
     await invoke('vault_set_root', { path, moveNotes: copyNotes.value })
   } catch (e) {
-    await message(String(e), { title: t('切换失败'), kind: 'error' })
+    await message(t('{e}\n\n已经复制过去的文件会保留，再点一次会接着复制剩下的。', { e: String(e) }), { title: t('切换失败'), kind: 'error' })
+  } finally {
+    stop()
+    moving.value = null
   }
 }
 
@@ -578,13 +586,16 @@ const home = (p: string) => p.replace(/^\/Users\/[^/]+/, '~')
         <div class="row">
           <button
             class="btn primary"
-            :disabled="!info?.icloud_available || info?.root === info?.icloud"
+            :disabled="!!moving || !info?.icloud_available || info?.root === info?.icloud"
             @click="info && switchTo(info.icloud)"
           >
             {{ info?.root === info?.icloud ? $t('已在 iCloud Drive') : $t('放到 iCloud Drive') }}
           </button>
-          <button class="btn" @click="chooseFolder">{{ $t('选择其他文件夹…') }}</button>
+          <button class="btn" :disabled="!!moving" @click="chooseFolder">{{ $t('选择其他文件夹…') }}</button>
         </div>
+        <p v-if="moving" class="hint moving">
+          {{ moving.total ? $t('正在复制 {done} / {total} 个文件…还在 iCloud 上的文件要先下载，请不要退出。', moving) : $t('正在准备…') }}
+        </p>
         <p class="hint">
           <template v-if="info?.icloud_shared">{{ $t('放进 iCloud 后，同一 Apple 账户的 Mac、iPhone、iPad 用的是同一份笔记，由系统自动同步。') }}</template>
           <template v-else>

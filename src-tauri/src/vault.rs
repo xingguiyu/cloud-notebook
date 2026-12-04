@@ -117,7 +117,16 @@ pub async fn vault_set_root(app: AppHandle, path: String, move_notes: bool) -> R
     }
     fs::create_dir_all(&new).map_err(|e| e.to_string())?;
     if move_notes {
-        copy_dir(&old, &new)?;
+        use tauri::Emitter;
+        // 旧位置在 iCloud 里时，先让系统把只在云端的文件一起下载，复制时就不用一个一个等
+        crate::icloud::download_tree(&old);
+        let total = count_files(&old);
+        let mut done = 0usize;
+        let _ = app.emit("vault-move", (done, total));
+        copy_dir(&old, &new, &mut || {
+            done += 1;
+            let _ = app.emit("vault-move", (done, total));
+        })?;
     }
     let cfg = config_file(&app)?;
     fs::create_dir_all(cfg.parent().unwrap()).map_err(|e| e.to_string())?;
@@ -126,16 +135,34 @@ pub async fn vault_set_root(app: AppHandle, path: String, move_notes: bool) -> R
 }
 
 /// 复制而不是移动：旧目录原样保留，避免跨卷移动失败时丢笔记；已存在的同名文件不覆盖
-fn copy_dir(from: &Path, to: &Path) -> Result<(), String> {
+/// 目录下的文件个数（搬笔记库时算进度用）
+fn count_files(dir: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else { return 0 };
+    entries.flatten().map(|e| if e.path().is_dir() { count_files(&e.path()) } else { 1 }).sum()
+}
+
+/// 复制整个目录，已经存在的文件不覆盖（所以中途断了可以重来，接着复制剩下的）。
+/// 每个文件先写到临时名字再改名：只在云端的文件要等系统下载，可能很慢，
+/// 中途退出不能在新位置留下半个文件——下次会把它当成「已经有了」跳过。
+fn copy_dir(from: &Path, to: &Path, each: &mut dyn FnMut()) -> Result<(), String> {
     for e in fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
         let src = e.path();
-        let dst = to.join(e.file_name());
+        let name = e.file_name();
+        let dst = to.join(&name);
         if src.is_dir() {
             fs::create_dir_all(&dst).map_err(|e| e.to_string())?;
-            copy_dir(&src, &dst)?;
-        } else if !dst.exists() {
-            fs::copy(&src, &dst).map_err(|e| e.to_string())?;
+            copy_dir(&src, &dst, each)?;
+            continue;
         }
+        if !dst.exists() {
+            let part = to.join(format!(".{}.cn-part", name.to_string_lossy()));
+            let copied = fs::copy(&src, &part).and_then(|_| fs::rename(&part, &dst));
+            if let Err(err) = copied {
+                let _ = fs::remove_file(&part);
+                return Err(format!("{}: {err}", src.display()));
+            }
+        }
+        each();
     }
     Ok(())
 }
@@ -687,6 +714,31 @@ pub fn watch(app: &AppHandle) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copy_dir_resumes_without_overwriting() {
+        let root = std::env::temp_dir().join(format!("cn-copy-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (from, to) = (root.join("from"), root.join("to"));
+        fs::create_dir_all(from.join("assets")).unwrap();
+        fs::create_dir_all(&to).unwrap();
+        fs::write(from.join("a.md"), "a").unwrap();
+        fs::write(from.join("b.md"), "from old").unwrap();
+        fs::write(from.join("assets/1.png"), [1u8, 2, 3]).unwrap();
+        // 新位置已经有一篇同名的（比如手机上写的）：不覆盖
+        fs::write(to.join("b.md"), "already there").unwrap();
+        assert_eq!(count_files(&from), 3);
+        let mut seen = 0;
+        copy_dir(&from, &to, &mut || seen += 1).unwrap();
+        assert_eq!(seen, 3);
+        assert_eq!(fs::read_to_string(to.join("a.md")).unwrap(), "a");
+        assert_eq!(fs::read_to_string(to.join("b.md")).unwrap(), "already there");
+        assert_eq!(fs::read(to.join("assets/1.png")).unwrap(), [1u8, 2, 3]);
+        // 没有留下临时文件；再跑一遍也不出错
+        assert!(!fs::read_dir(&to).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".cn-part")));
+        copy_dir(&from, &to, &mut || {}).unwrap();
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn images_follow_a_note_to_another_folder() {

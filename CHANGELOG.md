@@ -8,6 +8,7 @@ Notable changes in each version. 中文：[CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.m
 - Layout follows the screen width: one pane at a time on a phone, list and editor side by side with a slide-out sidebar on a foldable's inner screen or an iPad in portrait. Folding and unfolding keeps the open note in view.
 - iCloud: the app now has its own iCloud container. On iPhone the library lives there automatically; on the Mac, "Move to iCloud Drive" points to the same place once the container exists, so both use one library and the system syncs it.
 - Files that another device added are downloaded as soon as they show up.
+- Moving the library to another location now shows progress, downloads files that are only in iCloud first, and can be resumed if interrupted.
 - Fixed: a heading that starts with a space showed up as `&#x20;` in the note list.
 
 ## 0.8.3
