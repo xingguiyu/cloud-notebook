@@ -84,7 +84,9 @@ function readScreenInfo() {
   const p = getComputedStyle(probe)
   const web = [p.paddingTop, p.paddingRight, p.paddingBottom, p.paddingLeft].map(px)
   probe.remove()
-  return `${window.innerWidth}×${window.innerHeight} · sys ${native.join(' ')} · web ${web.join(' ')}`
+  const root = document.documentElement.classList
+  const rail = root.contains('rail-right') ? ' · rail R' : root.contains('rail-left') ? ' · rail L' : ''
+  return `${window.innerWidth}×${window.innerHeight} · sys ${native.join(' ')} · web ${web.join(' ')}${rail}`
 }
 const screenInfo = ref(isMobile ? readScreenInfo() : '')
 

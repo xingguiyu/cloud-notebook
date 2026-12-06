@@ -310,52 +310,29 @@ fn show_main(app: &tauri::AppHandle) {
 }
 
 /// 前端运行时错误转发到终端（开发时排查白屏用）
-/// 折叠屏展开横拿时，系统默认把状态栏竖着放到屏幕一侧（iOS 27.1 起的 vertical bar）。
-/// 那是给用系统原生导航栏、工具栏的应用准备的：系统会把它们的按钮一起挪到那条竖栏里。
-/// 这个应用的界面是网页，顶上本来就给状态栏留着一条，竖栏只会压在右上角的按钮上。
-/// 所以告诉系统不用竖栏，状态栏留在顶上。只做一次。
-#[cfg(target_os = "ios")]
-unsafe fn horizontal_status_bar(view: *mut objc2::runtime::AnyObject) {
-    use objc2::runtime::{AnyObject, Imp, Sel};
-    use objc2::{msg_send, sel};
-    static DONE: std::sync::Once = std::sync::Once::new();
-    unsafe {
-        let win: *mut AnyObject = msg_send![view, window];
-        if win.is_null() {
-            return;
-        }
-        let vc: *mut AnyObject = msg_send![win, rootViewController];
-        if vc.is_null() {
-            return;
-        }
-        // 旧系统没有这个概念
-        let known: bool = msg_send![vc, respondsToSelector: sel!(setNeedsUpdateOfVerticalBarConfiguration)];
-        if !known {
-            return;
-        }
-        DONE.call_once(|| {
-            /// UIVerticalBarBehaviorDisabled
-            extern "C-unwind" fn disabled(_this: *mut AnyObject, _cmd: Sel) -> isize {
-                1
-            }
-            let cls = objc2::ffi::object_getClass(vc as *const AnyObject) as *mut objc2::runtime::AnyClass;
-            let imp: Imp = std::mem::transmute(disabled as extern "C-unwind" fn(*mut AnyObject, Sel) -> isize);
-            // 返回值是 NSInteger，参数是 self 和 _cmd
-            objc2::ffi::class_replaceMethod(cls, sel!(preferredVerticalBarBehavior), imp, c"q@:".as_ptr());
-            let _: () = msg_send![vc, setNeedsUpdateOfVerticalBarConfiguration];
-        });
-    }
+/// 屏幕的几何信息，界面按它来让开系统占用的地方。单位都是点，坐标以网页视图左上角为原点。
+#[derive(serde::Serialize, Default)]
+struct ScreenGeometry {
+    /// 网页视图的宽、高
+    size: [f64; 2],
+    /// 安全区：上、右、下、左
+    insets: [f64; 4],
+    /// 系统把竖向状态栏放在哪一边（iOS 27.1 起，折叠屏展开横拿时）：0 不用，1 行首一侧，2 行尾一侧
+    bar_edge: i64,
+    /// 被系统元素挡住的区域（竖向状态栏、摄像头）：x、y、宽、高
+    occlusions: Vec<[f64; 4]>,
+    /// 折痕所在的区域
+    divisions: Vec<[f64; 4]>,
 }
 
-/// 系统给这个窗口算出的安全区（上、右、下、左，单位是点）。
-/// 网页自己的 env(safe-area-inset-*) 在一些系统版本和折叠屏姿态下不准（状态栏挪到侧边时报 0），以系统的为准。
-/// 桌面上没有这个概念，全是 0。
+/// 向系统问屏幕的几何信息。网页自己的 env(safe-area-inset-*) 在一些系统版本和折叠屏姿态下不准，
+/// 被挡住的区域和竖向状态栏在网页里更是完全拿不到，都以系统的为准。桌面上全是空的。
 #[tauri::command]
-async fn safe_insets(window: tauri::WebviewWindow) -> [f64; 4] {
+async fn screen_geometry(window: tauri::WebviewWindow) -> ScreenGeometry {
     #[cfg(target_os = "ios")]
     {
-        use objc2::runtime::AnyObject;
-        use objc2::{Encode, Encoding, msg_send};
+        use objc2::runtime::{AnyClass, AnyObject};
+        use objc2::{Encode, Encoding, msg_send, sel};
         #[repr(C)]
         #[derive(Clone, Copy, Default)]
         struct Insets {
@@ -367,40 +344,112 @@ async fn safe_insets(window: tauri::WebviewWindow) -> [f64; 4] {
         unsafe impl Encode for Insets {
             const ENCODING: Encoding = Encoding::Struct("UIEdgeInsets", &[f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING]);
         }
+        #[repr(C)]
+        #[derive(Clone, Copy, Default)]
+        struct Rect {
+            x: f64,
+            y: f64,
+            w: f64,
+            h: f64,
+        }
+        unsafe impl Encode for Rect {
+            const ENCODING: Encoding = Encoding::Struct(
+                "CGRect",
+                &[
+                    Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]),
+                    Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]),
+                ],
+            );
+        }
+        /// 某一类系统保留区域在这个视图里的位置
+        unsafe fn regions(view: *mut AnyObject, kind_selector: objc2::runtime::Sel) -> Vec<[f64; 4]> {
+            unsafe {
+                let known: bool = msg_send![view, respondsToSelector: sel!(reservedRegionsOfKind:)];
+                let Some(cls) = AnyClass::get(c"UIViewReservedRegionKind") else { return vec![] };
+                if !known {
+                    return vec![];
+                }
+                let kind: *mut AnyObject = msg_send![cls, performSelector: kind_selector];
+                if kind.is_null() {
+                    return vec![];
+                }
+                let list: *mut AnyObject = msg_send![view, reservedRegionsOfKind: kind];
+                if list.is_null() {
+                    return vec![];
+                }
+                let count: usize = msg_send![list, count];
+                (0..count)
+                    .map(|i| {
+                        let region: *mut AnyObject = msg_send![list, objectAtIndex: i];
+                        let f: Rect = msg_send![region, frame];
+                        [f.x, f.y, f.w, f.h]
+                    })
+                    .collect()
+            }
+        }
         let (tx, rx) = std::sync::mpsc::channel();
         // UIKit 只能在主线程上问；with_webview 的回调就在主线程
         let asked = window.with_webview(move |wv| {
             let view = wv.inner() as *mut AnyObject;
-            let mut got = Insets::default();
+            let mut got = ScreenGeometry::default();
             if !view.is_null() {
                 unsafe {
-                    horizontal_status_bar(view);
                     // 网页视图自己的安全区，和它所在窗口的安全区，取大的：网页视图铺满窗口，两者本该一样
                     let own: Insets = msg_send![view, safeAreaInsets];
                     let win: *mut AnyObject = msg_send![view, window];
                     let of_window: Insets = if win.is_null() { own } else { msg_send![win, safeAreaInsets] };
-                    got = Insets {
-                        top: own.top.max(of_window.top),
-                        left: own.left.max(of_window.left),
-                        bottom: own.bottom.max(of_window.bottom),
-                        right: own.right.max(of_window.right),
-                    };
+                    got.insets = [
+                        own.top.max(of_window.top),
+                        own.right.max(of_window.right),
+                        own.bottom.max(of_window.bottom),
+                        own.left.max(of_window.left),
+                    ];
+                    let bounds: Rect = msg_send![view, bounds];
+                    got.size = [bounds.w, bounds.h];
+                    let traits: *mut AnyObject = msg_send![view, traitCollection];
+                    if !traits.is_null() {
+                        let known: bool = msg_send![traits, respondsToSelector: sel!(verticalBarEdge)];
+                        if known {
+                            let edge: isize = msg_send![traits, verticalBarEdge];
+                            got.bar_edge = edge as i64;
+                        }
+                    }
+                    got.occlusions = regions(view, sel!(occlusionRegionKind));
+                    got.divisions = regions(view, sel!(divisionRegionKind));
                 }
             }
             let _ = tx.send(got);
         });
         if asked.is_ok()
-            && let Ok(i) = rx.recv_timeout(std::time::Duration::from_secs(2))
+            && let Ok(g) = rx.recv_timeout(std::time::Duration::from_secs(2))
         {
-            return [i.top, i.right, i.bottom, i.left];
+            return g;
         }
-        [0.0; 4]
+        ScreenGeometry::default()
     }
     #[cfg(not(target_os = "ios"))]
     {
         let _ = window;
-        [0.0; 4]
+        ScreenGeometry::default()
     }
+}
+
+/// 开发版专用：把界面报上来的一行排查信息追加到笔记库里的 `.cloudnotebook/debug.log`。
+/// 真机上看不到控制台，这个文件跟着 iCloud 同步到电脑上就能读。正式版里什么都不做。
+#[tauri::command]
+async fn debug_log(app: tauri::AppHandle, line: String) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let Ok(root) = vault::root(&app) else { return };
+    let file = root.join(".cloudnotebook/debug.log");
+    let old = std::fs::read_to_string(&file).unwrap_or_default();
+    // 只留最近的 200 行
+    let mut lines: Vec<&str> = old.lines().collect();
+    lines.push(&line);
+    let keep = lines.len().saturating_sub(200);
+    let _ = std::fs::create_dir_all(root.join(".cloudnotebook"));
+    let _ = std::fs::write(&file, lines[keep..].join("\n") + "\n");
 }
 
 #[tauri::command]
@@ -480,7 +529,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             js_error,
-            safe_insets,
+            screen_geometry,
+            debug_log,
             keysync::keysync_run,
             keysync::keysync_exists,
             vault::vault_tree,

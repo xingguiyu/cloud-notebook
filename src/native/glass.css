@@ -205,3 +205,68 @@
   background: var(--selected);
   border-radius: 12px;
 }
+
+/*
+ * ---------- 竖向状态栏（折叠屏展开横拿）----------
+ * 系统把时间、电量、信号竖着排在屏幕一侧。照系统原生应用的做法：那一侧整条让出来当「栏」，
+ * 编辑区的按钮竖排在状态栏下面，顶上不再留一条，正文用满整个高度。
+ * --rail-w（栏宽）和 --rail-top（系统的状态栏占到哪儿为止）由 main.ts 向系统问来。
+ */
+:root.rail-right {
+  --sa-right: var(--rail-w, 84px);
+}
+:root.rail-left {
+  --sa-left: var(--rail-w, 84px);
+}
+:root.rail-right .app.touch .editor-head,
+:root.rail-left .app.touch .editor-head {
+  position: fixed;
+  top: var(--rail-top, 178px);
+  bottom: auto;
+  width: var(--rail-w, 84px);
+  height: auto;
+  padding: 0 !important;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+:root.rail-right .app.touch .editor-head {
+  right: 0;
+  left: auto;
+}
+:root.rail-left .app.touch .editor-head {
+  left: 0;
+  right: auto;
+}
+:root.rail-right .app.touch .editor-head::before,
+:root.rail-left .app.touch .editor-head::before,
+:root.rail-right .app.touch .editor-head .spacer,
+:root.rail-left .app.touch .editor-head .spacer {
+  display: none;
+}
+:root.rail-right .app.touch .editor-head .icon-btn,
+:root.rail-left .app.touch .editor-head .icon-btn,
+:root.rail-right .app.touch .editor-head .mode-btn,
+:root.rail-left .app.touch .editor-head .mode-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 600;
+}
+/* 顶上没有栏了：正文、源码、空白页只让开安全区 */
+:root.rail-right .app.touch .md-wysiwyg .ProseMirror,
+:root.rail-left .app.touch .md-wysiwyg .ProseMirror {
+  padding-top: calc(var(--sa-top) + 26px);
+}
+:root.rail-right .app.touch .editor-wrap:has(.source-editor),
+:root.rail-left .app.touch .editor-wrap:has(.source-editor),
+:root.rail-right .app.touch .trash-preview,
+:root.rail-left .app.touch .trash-preview,
+:root.rail-right .app.touch .editor > .pane-empty,
+:root.rail-left .app.touch .editor > .pane-empty {
+  padding-top: var(--sa-top);
+}

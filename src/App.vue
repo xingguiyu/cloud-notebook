@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
-import { isMobile } from './platform'
+import { isMobile, screen } from './platform'
 import { vault, parseTags, plainInline, noteTitle, noteExcerpt, noteImages, resolveAsset, type Entry } from './vault'
 import { popupMenu, type MenuSpec } from './native/menu'
 import { DOC_STATUSES, bodyOf, docStatus, frontSet, isRetired, withFront, type DocStatus } from './front'
@@ -1977,7 +1977,7 @@ onMounted(async () => {
           </button>
         </template>
         <button v-if="system !== 'trash'" class="mode-btn no-drag" :title="$t('切换源码模式 ⌘/')" @click="source = !source">
-          {{ source ? $t('预览') : 'Markdown' }}
+          {{ source ? $t('预览') : screen.rail ? 'MD' : 'Markdown' }}
         </button>
       </div>
       <!-- 回收站：只读预览 -->

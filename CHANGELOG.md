@@ -11,7 +11,7 @@ Notable changes in each version. 中文：[CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.m
 - Moving the library to another location now shows progress, downloads files that are only in iCloud first, and can be resumed if interrupted.
 - New notes open immediately, even while the library is still being checked against disk right after launch.
 - Touch devices get a glass look: round floating buttons and capsules, text scrolling under a blurred editor header, a floating sidebar drawer and panels.
-- iPhone: on a foldable held in landscape the status bar stays along the top instead of moving to the side, where it covered the buttons. The safe area is read from the system.
+- iPhone: on a foldable held in landscape, where the system moves the status bar to the side, the editor's buttons stack below it in the same rail and the text uses the full height. Screen geometry (safe area, occluded regions, side of the vertical bar) is read from the system.
 - Touch: swipe a note left for Pin, Encrypt and Delete; press and hold, then drag, to reorder. Scrolling the list no longer starts a drag.
 - Fixed: a heading that starts with a space showed up as `&#x20;` in the note list.
 
