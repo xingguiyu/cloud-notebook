@@ -310,6 +310,43 @@ fn show_main(app: &tauri::AppHandle) {
 }
 
 /// 前端运行时错误转发到终端（开发时排查白屏用）
+/// 折叠屏展开横拿时，系统默认把状态栏竖着放到屏幕一侧（iOS 27.1 起的 vertical bar）。
+/// 那是给用系统原生导航栏、工具栏的应用准备的：系统会把它们的按钮一起挪到那条竖栏里。
+/// 这个应用的界面是网页，顶上本来就给状态栏留着一条，竖栏只会压在右上角的按钮上。
+/// 所以告诉系统不用竖栏，状态栏留在顶上。只做一次。
+#[cfg(target_os = "ios")]
+unsafe fn horizontal_status_bar(view: *mut objc2::runtime::AnyObject) {
+    use objc2::runtime::{AnyObject, Imp, Sel};
+    use objc2::{msg_send, sel};
+    static DONE: std::sync::Once = std::sync::Once::new();
+    unsafe {
+        let win: *mut AnyObject = msg_send![view, window];
+        if win.is_null() {
+            return;
+        }
+        let vc: *mut AnyObject = msg_send![win, rootViewController];
+        if vc.is_null() {
+            return;
+        }
+        // 旧系统没有这个概念
+        let known: bool = msg_send![vc, respondsToSelector: sel!(setNeedsUpdateOfVerticalBarConfiguration)];
+        if !known {
+            return;
+        }
+        DONE.call_once(|| {
+            /// UIVerticalBarBehaviorDisabled
+            extern "C-unwind" fn disabled(_this: *mut AnyObject, _cmd: Sel) -> isize {
+                1
+            }
+            let cls = objc2::ffi::object_getClass(vc as *const AnyObject) as *mut objc2::runtime::AnyClass;
+            let imp: Imp = std::mem::transmute(disabled as extern "C-unwind" fn(*mut AnyObject, Sel) -> isize);
+            // 返回值是 NSInteger，参数是 self 和 _cmd
+            objc2::ffi::class_replaceMethod(cls, sel!(preferredVerticalBarBehavior), imp, c"q@:".as_ptr());
+            let _: () = msg_send![vc, setNeedsUpdateOfVerticalBarConfiguration];
+        });
+    }
+}
+
 /// 系统给这个窗口算出的安全区（上、右、下、左，单位是点）。
 /// 网页自己的 env(safe-area-inset-*) 在一些系统版本和折叠屏姿态下不准（状态栏挪到侧边时报 0），以系统的为准。
 /// 桌面上没有这个概念，全是 0。
@@ -337,6 +374,7 @@ async fn safe_insets(window: tauri::WebviewWindow) -> [f64; 4] {
             let mut got = Insets::default();
             if !view.is_null() {
                 unsafe {
+                    horizontal_status_bar(view);
                     // 网页视图自己的安全区，和它所在窗口的安全区，取大的：网页视图铺满窗口，两者本该一样
                     let own: Insets = msg_send![view, safeAreaInsets];
                     let win: *mut AnyObject = msg_send![view, window];
