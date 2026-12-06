@@ -218,6 +218,14 @@
 :root.rail-left {
   --sa-left: var(--rail-w, 84px);
 }
+/*
+ * 这个姿态下系统仍然报一个很大的顶部安全区（真机上是 82），那是给横着的状态栏留的；
+ * 可状态栏已经竖到侧边去了，顶上实际没有东西挡着。只留一点边，躲开屏幕的圆角。
+ */
+:root.rail-right,
+:root.rail-left {
+  --sa-top: 14px;
+}
 :root.rail-right .app.touch .editor-head,
 :root.rail-left .app.touch .editor-head {
   position: fixed;
