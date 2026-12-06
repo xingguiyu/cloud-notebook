@@ -101,6 +101,8 @@ const dict: Record<string, string> = {
   '已解除绑定，文件夹里的文档保留': 'Unlinked. The documents in the folder were kept.',
   '已选中 {n} 篇笔记': '{n} note{s:n} selected',
   '取消置顶': 'Unpin',
+  '加密': 'Encrypt',
+  '解密': 'Decrypt',
   '置顶': 'Pin',
   '移动到文件夹': 'Move to Folder',
   '添加标签': 'Add Tag',

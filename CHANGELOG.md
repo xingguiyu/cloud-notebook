@@ -10,7 +10,7 @@ Notable changes in each version. 中文：[CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.m
 - Files that another device added are downloaded as soon as they show up.
 - Moving the library to another location now shows progress, downloads files that are only in iCloud first, and can be resumed if interrupted.
 - New notes open immediately, even while the library is still being checked against disk right after launch.
-- Touch: scrolling the note list with a finger no longer starts dragging notes.
+- Touch: swipe a note left for Pin, Encrypt and Delete; press and hold, then drag, to reorder. Scrolling the list no longer starts a drag.
 - Fixed: a heading that starts with a space showed up as `&#x20;` in the note list.
 
 ## 0.8.3

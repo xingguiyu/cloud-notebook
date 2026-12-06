@@ -563,13 +563,17 @@ function onRowPointerMove(e: PointerEvent) {
     if (Math.abs(e.clientY - dragStart.y) < 6) return
     dragging.value = dragStart.path
   }
-  const el = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-note]') as HTMLElement | null
+  updateDrop(e.clientX, e.clientY)
+}
+/** 拖到 (x, y) 这个位置时，会落在哪篇笔记前面 */
+function updateDrop(x: number, y: number) {
+  const el = document.elementFromPoint(x, y)?.closest('[data-note]') as HTMLElement | null
   if (!el) return
   const r = el.getBoundingClientRect()
   const target = el.dataset.note!
   const list = notes.value.map((n) => n.path)
   const i = list.indexOf(target)
-  dropBefore.value = e.clientY < r.top + r.height / 2 ? target : list[i + 1] ?? 'end'
+  dropBefore.value = y < r.top + r.height / 2 ? target : list[i + 1] ?? 'end'
 }
 async function onRowPointerUp() {
   const from = dragging.value
@@ -602,6 +606,92 @@ window.addEventListener('pointercancel', () => {
   dragging.value = null
   dropBefore.value = null
 })
+
+// ---- 触屏上的笔记列表：左滑露出操作，长按后拖动排序 ----
+// 手指的三种意图靠起手的方向和停留时间区分：竖着滑是滚动（交给系统），横着向左滑是露出操作，按住不动一会儿是拖动排序。
+/** 左滑露出的操作区宽度：三个按钮 */
+const SWIPE_W = 204
+const swipe = ref<{ path: string; x: number; moving: boolean } | null>(null)
+let touch: { path: string; x0: number; y0: number; base: number; mode: 'none' | 'scroll' | 'swipe' | 'drag'; timer: number } | null = null
+/** 刚结束一次左滑或拖动：紧跟着的那次点击不算「打开笔记」 */
+let skipClickUntil = 0
+function closeSwipe() {
+  if (!swipe.value) return
+  const path = swipe.value.path
+  swipe.value = { path, x: 0, moving: false }
+  // 等滑回去的动画做完再拿掉操作区
+  window.setTimeout(() => swipe.value?.path === path && swipe.value.x === 0 && (swipe.value = null), 220)
+}
+function onListTouchStart(e: TouchEvent) {
+  const target = e.target as HTMLElement
+  if (target.closest('.row-actions')) return
+  const row = target.closest('[data-note]') as HTMLElement | null
+  // 有一行开着：碰别处就是收起它
+  if (swipe.value && row?.dataset.note !== swipe.value.path) {
+    closeSwipe()
+    skipClickUntil = Date.now() + 400
+  }
+  if (!row || e.touches.length !== 1 || system.value === 'trash' || picked.value.size > 1) return
+  const path = row.dataset.note!
+  const t = e.touches[0]
+  const base = swipe.value?.path === path ? swipe.value.x : 0
+  const timer = window.setTimeout(() => {
+    if (!touch || touch.mode !== 'none') return
+    touch.mode = 'drag'
+    swipe.value = null
+    dragging.value = path
+  }, 450)
+  touch = { path, x0: t.clientX, y0: t.clientY, base, mode: 'none', timer }
+}
+function onListTouchMove(e: TouchEvent) {
+  if (!touch) return
+  const t = e.touches[0]
+  const dx = t.clientX - touch.x0
+  const dy = t.clientY - touch.y0
+  if (touch.mode === 'none') {
+    if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
+    clearTimeout(touch.timer)
+    touch.mode = Math.abs(dx) > Math.abs(dy) && (dx < 0 || touch.base < 0) ? 'swipe' : 'scroll'
+  }
+  if (touch.mode === 'swipe') {
+    // 这次触摸归我们，不让列表跟着滚
+    if (e.cancelable) e.preventDefault()
+    swipe.value = { path: touch.path, x: Math.max(-SWIPE_W, Math.min(0, touch.base + dx)), moving: true }
+  } else if (touch.mode === 'drag') {
+    if (e.cancelable) e.preventDefault()
+    updateDrop(t.clientX, t.clientY)
+    // 拖到列表上下边缘时带着列表滚
+    const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    const edge = t.clientY < box.top + 56 ? -12 : t.clientY > box.bottom - 56 ? 12 : 0
+    if (edge) (e.currentTarget as HTMLElement).scrollTop += edge
+  }
+}
+function onListTouchEnd() {
+  if (!touch) return
+  clearTimeout(touch.timer)
+  const { mode, path } = touch
+  touch = null
+  if (mode === 'swipe') {
+    const open = (swipe.value?.x ?? 0) < -SWIPE_W / 2
+    if (open) swipe.value = { path, x: -SWIPE_W, moving: false }
+    else closeSwipe()
+    skipClickUntil = Date.now() + 400
+  } else if (mode === 'drag') {
+    skipClickUntil = Date.now() + 400
+    onRowPointerUp()
+  }
+}
+function swipeAction(kind: 'pin' | 'lock' | 'trash', path: string) {
+  swipe.value = null
+  if (kind === 'pin') togglePin(path)
+  else if (kind === 'lock') isLocked(path) ? decryptNote(path) : encryptNote(path)
+  else {
+    const title = titleOf(path)
+    trash(path).then(() => trashedToast(t('「{title}」已移到回收站', { title }), [path]))
+  }
+}
+// 换了分类、搜索、列表内容变了：开着的那一行收起来
+watch([() => system.value, () => folder.value, () => tag.value, () => query.value], () => (swipe.value = null))
 
 // 全文搜索：正文走本地索引库（SQLite 全文索引），标题和文件名在这里匹配。空格分开的每个词都要出现
 interface Hit { path: string; snippet: string; count: number }
@@ -1260,6 +1350,8 @@ const picked = ref<Set<string>>(new Set())
 let pickAnchor: string | null = null
 const pickedList = () => notes.value.map((n) => n.path).filter((p) => picked.value.has(p))
 function onRowClick(e: MouseEvent, path: string) {
+  if (Date.now() < skipClickUntil) return
+  if (swipe.value) return closeSwipe()
   const paths = notes.value.map((n) => n.path)
   if (e.metaKey || e.ctrlKey) {
     const next = new Set(picked.value.size ? picked.value : current.value ? [current.value] : [])
@@ -1806,17 +1898,23 @@ onMounted(async () => {
         <EmptyArt v-if="!trashItems.length" name="empty-trash" size="sm" :text="$t('回收站是空的')" />
       </div>
 
-      <div v-else class="list-scroll">
+      <div v-else class="list-scroll" @touchstart.passive="onListTouchStart" @touchmove="onListTouchMove" @touchend="onListTouchEnd" @touchcancel="onListTouchEnd">
         <div
           v-for="n in notes"
           :key="n.path"
           class="note-row"
           :data-note="n.path"
-          :class="{ active: current === n.path && picked.size < 2, picked: picked.size > 1 && picked.has(n.path), dragging: dragging === n.path, 'drop-before': dragging && dropBefore === n.path }"
+          :class="{ active: current === n.path && picked.size < 2, picked: picked.size > 1 && picked.has(n.path), dragging: dragging === n.path, 'drop-before': dragging && dropBefore === n.path, swiping: swipe?.path === n.path && swipe.moving }"
+          :style="swipe?.path === n.path ? { transform: `translateX(${swipe.x}px)` } : undefined"
           @pointerdown="onRowPointerDown($event, n.path)"
           @click="onRowClick($event, n.path)"
           @contextmenu="noteMenu(n.path)"
         >
+          <div v-if="swipe?.path === n.path" class="row-actions" @click.stop>
+            <button class="ra pin" @click="swipeAction('pin', n.path)"><Pin :size="19" /><span>{{ n.pinned ? $t('取消置顶') : $t('置顶') }}</span></button>
+            <button class="ra lock" @click="swipeAction('lock', n.path)"><Lock :size="19" /><span>{{ n.locked ? $t('解密') : $t('加密') }}</span></button>
+            <button class="ra trash" @click="swipeAction('trash', n.path)"><Trash2 :size="19" /><span>{{ $t('删除') }}</span></button>
+          </div>
           <div class="note-title">
             <Pin v-if="n.pinned" class="pin" :size="12" />
             <Lock v-if="n.locked" class="pin" :size="12" />
@@ -2579,6 +2677,46 @@ onMounted(async () => {
 }
 .note-row { position: relative; user-select: none; }
 .note-row.dragging { opacity: 0.4; }
+/* 触屏：左滑露出的操作，贴在这一行的右边缘外面，跟着这一行一起滑进来 */
+.note-row {
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.note-row.swiping {
+  transition: none;
+}
+.row-actions {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 204px;
+  display: flex;
+  padding-left: 6px;
+  box-sizing: border-box;
+  gap: 4px;
+}
+.row-actions .ra {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  font-size: 12px;
+}
+.row-actions .ra.pin { background: #d9822b; }
+.row-actions .ra.lock { background: #5b6b8c; }
+.row-actions .ra.trash { background: #e5484d; }
+.app.touch .list-scroll {
+  overflow-x: hidden;
+  -webkit-touch-callout: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .note-row { transition: none; }
+}
 .note-row.drop-before::before {
   content: '';
   position: absolute;
