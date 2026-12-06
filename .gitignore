@@ -6,3 +6,8 @@ src-tauri/gen
 docs/internal
 .env*
 release
+
+# 原生 iPhone 版：生成的工程、构建产物、打包进去的编辑器
+apple/build
+apple/*.xcodeproj
+apple/CloudNotebook/Editor

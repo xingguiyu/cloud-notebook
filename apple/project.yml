@@ -1,0 +1,35 @@
+name: CloudNotebook
+options:
+  bundleIdPrefix: com.qxsclass
+  deploymentTarget:
+    iOS: "27.1"
+  createIntermediateGroups: true
+settings:
+  base:
+    DEVELOPMENT_TEAM: X3444CFQHD
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  CloudNotebook:
+    type: application
+    platform: iOS
+    sources:
+      - path: CloudNotebook
+        excludes: ["Editor/**"]
+      # 嵌入的网页编辑器（pnpm editor:build 生成）：整个文件夹原样放进应用包
+      - path: CloudNotebook/Editor
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.qxsclass.cloudnotebook.native
+        PRODUCT_NAME: Cloud Notebook
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: CloudNotebook/CloudNotebook.entitlements
+        GENERATE_INFOPLIST_FILE: true
+        INFOPLIST_KEY_CFBundleDisplayName: Notebook β
+        INFOPLIST_KEY_UILaunchScreen_Generation: true
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
+        TARGETED_DEVICE_FAMILY: "1,2"

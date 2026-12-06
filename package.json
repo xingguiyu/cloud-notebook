@@ -13,7 +13,9 @@
     "release:publish": "./scripts/publish.sh",
     "site:deploy": "./scripts/deploy-site.sh",
     "ios:install": "./scripts/ios-install.sh",
-    "ios:log": "./scripts/ios-debug-log.sh"
+    "ios:log": "./scripts/ios-debug-log.sh",
+    "apple:install": "./scripts/apple-install.sh",
+    "editor:build": "vite build -c vite.editor.config.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
