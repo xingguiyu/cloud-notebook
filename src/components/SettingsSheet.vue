@@ -73,6 +73,21 @@ import { isMobile } from '../platform'
 const onKey = (e: KeyboardEvent) => e.key === 'Escape' && emit('close')
 onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
+function readScreenInfo() {
+  const css = getComputedStyle(document.documentElement)
+  const px = (v: string) => Math.round(parseFloat(v) || 0)
+  const native = ['top', 'right', 'bottom', 'left'].map((k) => px(css.getPropertyValue(`--n-${k}`)))
+  // 网页自己报的安全区：借一个看不见的元素量出来
+  const probe = document.createElement('div')
+  probe.style.cssText = 'position:fixed;visibility:hidden;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)'
+  document.body.append(probe)
+  const p = getComputedStyle(probe)
+  const web = [p.paddingTop, p.paddingRight, p.paddingBottom, p.paddingLeft].map(px)
+  probe.remove()
+  return `${window.innerWidth}×${window.innerHeight} · sys ${native.join(' ')} · web ${web.join(' ')}`
+}
+const screenInfo = ref(isMobile ? readScreenInfo() : '')
+
 interface VaultInfo {
   root: string
   icloud: string
@@ -360,6 +375,8 @@ const home = (p: string) => p.replace(/^\/Users\/[^/]+/, '~')
             <span v-if="!isMobile" class="hint">{{ $t('⌘+ 放大 · ⌘- 缩小 · ⌥⌘0 恢复') }}</span>
           </div>
         </div>
+        <!-- 排查布局问题用：屏幕尺寸和安全区（系统报的 / 网页报的，上 右 下 左） -->
+        <p v-if="isMobile" class="hint indent selectable" @click="screenInfo = readScreenInfo()">{{ screenInfo }}</p>
       </div>
 
       <!-- 排版 -->

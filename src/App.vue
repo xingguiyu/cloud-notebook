@@ -2121,8 +2121,8 @@ onMounted(async () => {
 }
 .app.phone .titlebar,
 .app.touch .titlebar {
-  height: calc(48px + env(safe-area-inset-top));
-  padding-top: env(safe-area-inset-top);
+  height: calc(48px + var(--sa-top));
+  padding-top: var(--sa-top);
   box-sizing: border-box;
 }
 .app.phone .list-head,
@@ -2147,7 +2147,7 @@ onMounted(async () => {
   font-size: 15px;
 }
 .side-foot {
-  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  padding: 6px 8px calc(6px + var(--sa-bottom));
   border-top: 1px solid var(--border);
 }
 .side-foot .side-item {
@@ -2158,7 +2158,7 @@ onMounted(async () => {
   text-align: left;
 }
 .app.phone .list-scroll {
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--sa-bottom);
 }
 .app.phone .ProseMirror {
   padding: 16px 18px 40vh;
@@ -2167,19 +2167,19 @@ onMounted(async () => {
   position: fixed;
   inset: 0;
   width: 100%;
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-top: var(--sa-top);
+  padding-bottom: var(--sa-bottom);
 }
 .app.phone .info-panel {
   position: fixed;
   left: 12px;
   right: 12px;
   width: auto;
-  top: calc(56px + env(safe-area-inset-top));
+  top: calc(56px + var(--sa-top));
 }
 .app.phone .format-bar,
 .app.touch .format-bar {
-  bottom: calc(10px + env(safe-area-inset-bottom));
+  bottom: calc(10px + var(--sa-bottom));
   max-width: calc(100% - 20px);
   overflow-x: auto;
   scrollbar-width: none;
@@ -2191,8 +2191,8 @@ onMounted(async () => {
   max-height: 100vh !important;
   height: 100vh;
   border-radius: 0 !important;
-  padding-top: calc(16px + env(safe-area-inset-top)) !important;
-  padding-bottom: calc(16px + env(safe-area-inset-bottom)) !important;
+  padding-top: calc(16px + var(--sa-top)) !important;
+  padding-bottom: calc(16px + var(--sa-bottom)) !important;
   box-sizing: border-box;
 }
 .app.phone .back-btn {
@@ -2202,8 +2202,8 @@ onMounted(async () => {
 /* ---------- 触屏设备（手机、折叠屏、平板）通用 ---------- */
 /* 横着拿时让开屏幕两侧的圆角和传感器 */
 .app.touch {
-  padding-left: env(safe-area-inset-left);
-  padding-right: env(safe-area-inset-right);
+  padding-left: var(--sa-left);
+  padding-right: var(--sa-right);
 }
 /* 没有红绿灯，也没有鼠标悬停 */
 .app.touch .pane-toggle {
@@ -2227,7 +2227,7 @@ onMounted(async () => {
   font-size: 15px;
 }
 .app.touch .list-scroll {
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--sa-bottom);
 }
 .app.touch .icon-btn {
   min-width: 36px;
@@ -2242,7 +2242,7 @@ onMounted(async () => {
   bottom: 0;
   left: 0;
   width: min(300px, 82vw) !important;
-  padding-left: env(safe-area-inset-left);
+  padding-left: var(--sa-left);
   background: var(--touch-base);
   border-right: 1px solid var(--border);
   box-shadow: 0 0 40px rgba(0, 0, 0, 0.18);
@@ -2275,8 +2275,9 @@ onMounted(async () => {
   bottom: 0;
   right: 0;
   width: min(420px, 100%);
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-right: var(--sa-right);
+  padding-top: var(--sa-top);
+  padding-bottom: var(--sa-bottom);
   box-shadow: 0 0 40px rgba(0, 0, 0, 0.2);
 }
 .app.mid .ProseMirror {

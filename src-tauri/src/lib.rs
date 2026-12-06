@@ -310,6 +310,61 @@ fn show_main(app: &tauri::AppHandle) {
 }
 
 /// 前端运行时错误转发到终端（开发时排查白屏用）
+/// 系统给这个窗口算出的安全区（上、右、下、左，单位是点）。
+/// 网页自己的 env(safe-area-inset-*) 在一些系统版本和折叠屏姿态下不准（状态栏挪到侧边时报 0），以系统的为准。
+/// 桌面上没有这个概念，全是 0。
+#[tauri::command]
+async fn safe_insets(window: tauri::WebviewWindow) -> [f64; 4] {
+    #[cfg(target_os = "ios")]
+    {
+        use objc2::runtime::AnyObject;
+        use objc2::{Encode, Encoding, msg_send};
+        #[repr(C)]
+        #[derive(Clone, Copy, Default)]
+        struct Insets {
+            top: f64,
+            left: f64,
+            bottom: f64,
+            right: f64,
+        }
+        unsafe impl Encode for Insets {
+            const ENCODING: Encoding = Encoding::Struct("UIEdgeInsets", &[f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING]);
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        // UIKit 只能在主线程上问；with_webview 的回调就在主线程
+        let asked = window.with_webview(move |wv| {
+            let view = wv.inner() as *mut AnyObject;
+            let mut got = Insets::default();
+            if !view.is_null() {
+                unsafe {
+                    // 网页视图自己的安全区，和它所在窗口的安全区，取大的：网页视图铺满窗口，两者本该一样
+                    let own: Insets = msg_send![view, safeAreaInsets];
+                    let win: *mut AnyObject = msg_send![view, window];
+                    let of_window: Insets = if win.is_null() { own } else { msg_send![win, safeAreaInsets] };
+                    got = Insets {
+                        top: own.top.max(of_window.top),
+                        left: own.left.max(of_window.left),
+                        bottom: own.bottom.max(of_window.bottom),
+                        right: own.right.max(of_window.right),
+                    };
+                }
+            }
+            let _ = tx.send(got);
+        });
+        if asked.is_ok()
+            && let Ok(i) = rx.recv_timeout(std::time::Duration::from_secs(2))
+        {
+            return [i.top, i.right, i.bottom, i.left];
+        }
+        [0.0; 4]
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = window;
+        [0.0; 4]
+    }
+}
+
 #[tauri::command]
 fn js_error(message: String) {
     eprintln!("[前端错误] {message}");
@@ -387,6 +442,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             js_error,
+            safe_insets,
             keysync::keysync_run,
             keysync::keysync_exists,
             vault::vault_tree,

@@ -254,8 +254,20 @@ button {
 }
 /* 弹出的设置等面板：让开状态栏，两边留边 */
 :root.touch .sheet {
-  margin-top: calc(env(safe-area-inset-top) + 10px);
+  margin-top: calc(var(--sa-top) + 10px);
   width: min(640px, calc(100vw - 24px));
-  max-height: calc(var(--vvh, 100vh) - env(safe-area-inset-top) - 30px);
+  max-height: calc(var(--vvh, 100vh) - var(--sa-top) - 30px);
   box-sizing: border-box;
+}
+
+/*
+ * 安全区（状态栏、底部横条、屏幕圆角、折叠屏侧边的状态栏轨道要让开的距离）。
+ * 取「网页自己报的」和「向系统问来的」里较大的那个：有的系统版本、有的姿态下（比如折叠屏展开横拿，
+ * 状态栏挪到屏幕一侧），网页拿到的值是 0，只有系统那边的值是对的。--n-* 由 main.ts 从原生读来。
+ */
+:root {
+  --sa-top: max(env(safe-area-inset-top), var(--n-top, 0px));
+  --sa-right: max(env(safe-area-inset-right), var(--n-right, 0px));
+  --sa-bottom: max(env(safe-area-inset-bottom), var(--n-bottom, 0px));
+  --sa-left: max(env(safe-area-inset-left), var(--n-left, 0px));
 }
