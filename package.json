@@ -12,7 +12,8 @@
     "release": "./scripts/release.sh",
     "release:publish": "./scripts/publish.sh",
     "site:deploy": "./scripts/deploy-site.sh",
-    "ios:install": "./scripts/ios-install.sh"
+    "ios:install": "./scripts/ios-install.sh",
+    "ios:log": "./scripts/ios-debug-log.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

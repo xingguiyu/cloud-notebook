@@ -64,7 +64,7 @@ if (isMobile) {
           invoke('debug_log', { line: `${new Date().toISOString().slice(11, 19)} ${line}` }).catch(() => {})
         }
       })
-      .catch(() => {})
+      .catch((e) => invoke('debug_log', { line: `screen_geometry failed: ${e}` }).catch(() => {}))
   const refreshInsets = () => [0, 350, 1000].forEach((ms) => window.setTimeout(askGeometry, ms))
   refreshInsets()
   window.addEventListener('resize', refreshInsets)

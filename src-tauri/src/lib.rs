@@ -434,21 +434,21 @@ async fn screen_geometry(window: tauri::WebviewWindow) -> ScreenGeometry {
     }
 }
 
-/// 开发版专用：把界面报上来的一行排查信息追加到笔记库里的 `.cloudnotebook/debug.log`。
-/// 真机上看不到控制台，这个文件跟着 iCloud 同步到电脑上就能读。正式版里什么都不做。
+/// 开发版专用：把界面报上来的一行排查信息追加到应用自己目录里的 `debug.log`。
+/// 真机上看不到控制台；这个文件可以从电脑上用 `xcrun devicectl device copy from` 取回来。正式版里什么都不做。
 #[tauri::command]
 async fn debug_log(app: tauri::AppHandle, line: String) {
     if !cfg!(debug_assertions) {
         return;
     }
-    let Ok(root) = vault::root(&app) else { return };
-    let file = root.join(".cloudnotebook/debug.log");
+    let Ok(root) = app.path().app_config_dir() else { return };
+    let file = root.join("debug.log");
     let old = std::fs::read_to_string(&file).unwrap_or_default();
     // 只留最近的 200 行
     let mut lines: Vec<&str> = old.lines().collect();
     lines.push(&line);
     let keep = lines.len().saturating_sub(200);
-    let _ = std::fs::create_dir_all(root.join(".cloudnotebook"));
+    let _ = std::fs::create_dir_all(&root);
     let _ = std::fs::write(&file, lines[keep..].join("\n") + "\n");
 }
 
