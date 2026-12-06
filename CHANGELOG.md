@@ -9,6 +9,8 @@ Notable changes in each version. 中文：[CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.m
 - iCloud: the app now has its own iCloud container. On iPhone the library lives there automatically; on the Mac, "Move to iCloud Drive" points to the same place once the container exists, so both use one library and the system syncs it.
 - Files that another device added are downloaded as soon as they show up.
 - Moving the library to another location now shows progress, downloads files that are only in iCloud first, and can be resumed if interrupted.
+- New notes open immediately, even while the library is still being checked against disk right after launch.
+- Touch: scrolling the note list with a finger no longer starts dragging notes.
 - Fixed: a heading that starts with a space showed up as `&#x20;` in the note list.
 
 ## 0.8.3

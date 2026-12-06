@@ -340,15 +340,43 @@ function flatNotes(es: Entry[]): Entry[] {
   return es.flatMap((e) => (e.is_dir ? flatNotes(e.children) : [e]))
 }
 
+/** 刚在界面上新建、磁盘上的目录树里还没出现的笔记（见 newNote） */
+const justMade = new Map<string, Entry>()
+/** 把一篇笔记放进目录树里它所在的文件夹，保持「文件夹在前、按名字排」的顺序 */
+function insertEntry(es: Entry[], entry: Entry) {
+  const parent = entry.path.split('/').slice(0, -1).join('/')
+  const into = (list: Entry[]): boolean => {
+    for (const e of list) {
+      if (!e.is_dir) continue
+      if (e.path === parent) return (place(e.children), true)
+      if (parent.startsWith(e.path + '/') && into(e.children)) return true
+    }
+    return false
+  }
+  const place = (list: Entry[]) => {
+    if (list.some((e) => e.path === entry.path)) return
+    list.push(entry)
+    list.sort((a, b) => Number(b.is_dir) - Number(a.is_dir) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+  }
+  if (!parent || !into(es)) place(es)
+}
+
 async function reload() {
-  tree.value = await vault.tree()
+  const disk = await vault.tree()
+  // 刚新建的笔记：磁盘上已经有了就不用再特殊照顾；还没有（这次读目录比写文件早）就先留在界面上
+  const onDisk = new Set(flatNotes(disk).map((f) => f.path))
+  for (const [p, entry] of justMade) {
+    if (onDisk.has(p)) justMade.delete(p)
+    else insertEntry(disk, entry)
+  }
+  tree.value = disk
   const files = flatNotes(tree.value)
   const next: Record<string, string> = {}
   const stale: string[] = []
   for (const f of files) {
     const cached = contents.value[f.path]
     // 正在编辑、还没落盘的笔记以本地为准，不被磁盘上的旧内容覆盖
-    if (cached !== undefined && (pendingSave.has(f.path) || f.modified === diskModified.get(f.path))) next[f.path] = cached
+    if (cached !== undefined && (pendingSave.has(f.path) || justMade.has(f.path) || f.modified === diskModified.get(f.path))) next[f.path] = cached
     else stale.push(f.path)
   }
   // 变了的笔记一次读回来（几千篇也只是一次 IPC）
@@ -524,6 +552,8 @@ const dragging = ref<string | null>(null)
 const dropBefore = ref<string | null | 'end'>(null)
 let dragStart: { path: string; y: number } | null = null
 function onRowPointerDown(e: PointerEvent, path: string) {
+  // 手指在列表上滑是滚动，不是拖动排序：否则滑一下列表，手指经过的笔记就进入「正在拖动」的样子，甚至被换了位置
+  if (e.pointerType === 'touch') return
   if (e.button !== 0 || system.value === 'trash') return
   dragStart = { path, y: e.clientY }
 }
@@ -566,6 +596,12 @@ async function onRowPointerUp() {
 }
 window.addEventListener('pointermove', onRowPointerMove)
 window.addEventListener('pointerup', onRowPointerUp)
+// 系统接管了这次触摸（开始滚动、切到别的应用）：拖动作废，不落位
+window.addEventListener('pointercancel', () => {
+  dragStart = null
+  dragging.value = null
+  dropBefore.value = null
+})
 
 // 全文搜索：正文走本地索引库（SQLite 全文索引），标题和文件名在这里匹配。空格分开的每个词都要出现
 interface Hit { path: string; snippet: string; count: number }
@@ -1116,9 +1152,23 @@ async function newNote(dir = folder.value ?? '') {
   const head = prefs.newNoteHeading ? '# \n' : '\n'
   const md = !tag.value ? head : prefs.tagPosition === 'top' ? `${head}#${tag.value}\n\n` : `${head}\n#${tag.value}\n`
   if (system.value === 'trash') selectSystem('all')
-  await vault.write(path, md)
-  await reload()
+  // 先在界面上建出来，马上能写；落盘和重新读目录在后面做。
+  // 刚启动时后台还在对照磁盘（笔记库在 iCloud 里要等系统下载），等它们做完再响应的话，点了新建要过一会儿才有反应。
+  const now = Date.now()
+  const entry: Entry = { path, name: path.split('/').pop()!, is_dir: false, modified: now, created: now, children: [] }
+  justMade.set(path, entry)
+  insertEntry(tree.value, entry)
+  contents.value = { ...contents.value, [path]: md }
+  modified.value[path] = created.value[path] = now
   current.value = path
+  try {
+    await vault.write(path, md)
+  } catch (e) {
+    justMade.delete(path)
+    await reload()
+    throw e
+  }
+  reload()
 }
 
 function startNewFolder(parent = folder.value ?? '') {
