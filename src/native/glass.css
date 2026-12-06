@@ -1,0 +1,207 @@
+/*
+ * 触屏设备上的「玻璃」质感：浮在内容上面的控件（顶栏按钮、搜索框、格式工具栏、抽屉、弹出面板）
+ * 用半透明底 + 背景模糊 + 一圈高光边，正文从它们下面滚过去。
+ *
+ * 这是在网页里对系统液态玻璃的近似：系统原生的导航栏、工具栏才有真正的折射和随内容变色，
+ * 网页视图里的元素拿不到，只能做到「半透明、模糊、圆润、浮起来」。
+ */
+:root.touch {
+  --glass-bg: rgba(255, 255, 255, 0.58);
+  --glass-edge: rgba(255, 255, 255, 0.75);
+  --glass-line: rgba(0, 0, 0, 0.09);
+  --glass-shadow: 0 0 0 0.5px var(--glass-line), 0 6px 22px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  --glass-blur: blur(22px) saturate(180%);
+  --head-h: calc(52px + var(--sa-top));
+}
+@media (prefers-color-scheme: dark) {
+  :root.touch:not([data-appearance='light']) {
+    --glass-bg: rgba(72, 72, 80, 0.42);
+    --glass-edge: rgba(255, 255, 255, 0.16);
+    --glass-line: rgba(0, 0, 0, 0.3);
+    --glass-shadow: 0 6px 22px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  }
+}
+:root.touch[data-appearance='dark'] {
+  --glass-bg: rgba(72, 72, 80, 0.42);
+  --glass-edge: rgba(255, 255, 255, 0.16);
+  --glass-line: rgba(0, 0, 0, 0.3);
+  --glass-shadow: 0 6px 22px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* 一块玻璃：下面这些控件共用 */
+:root.touch .app.touch .titlebar .icon-btn,
+:root.touch .app.touch .titlebar .mode-btn,
+:root.touch .app.touch .titlebar .search,
+:root.touch .app.touch .format-bar,
+:root.touch .app.touch .toast {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: 0.5px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+}
+
+/* ---------- 顶栏：圆按钮和胶囊，不再是一条实心的栏 ---------- */
+:root.touch .app.touch .titlebar {
+  height: var(--head-h);
+}
+:root.touch .app.touch .titlebar .icon-btn {
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  border-radius: 50%;
+  color: var(--text);
+}
+:root.touch .app.touch .titlebar .icon-btn.on {
+  background: color-mix(in srgb, var(--accent) 22%, var(--glass-bg));
+  color: var(--accent);
+}
+:root.touch .app.touch .titlebar .mode-btn {
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 19px;
+  font-size: 13px;
+  color: var(--text);
+}
+:root.touch .app.touch .titlebar .search {
+  height: 38px;
+  padding: 0 16px;
+  border-radius: 19px;
+}
+:root.touch .app.touch .list-head,
+:root.touch .app.touch .editor-head,
+:root.touch .app.touch.no-sidebar .list-head,
+:root.touch .app.touch.no-sidebar.no-list .editor-head {
+  gap: 8px;
+  padding-left: 12px;
+  padding-right: 12px;
+}
+
+/* 编辑区的顶栏浮在正文上面，正文从它下面滚过去，越靠近屏幕顶边越模糊 */
+:root.touch .app.touch .editor-head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+:root.touch .app.touch .editor-head > * {
+  pointer-events: auto;
+}
+:root.touch .app.touch .editor-head::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -22px 0;
+  z-index: -1;
+  /* 按钮那一排后面基本不透，免得正文的字和按钮叠在一起看不清；往下 22px 渐渐淡掉 */
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--bg-editor) 90%, transparent) calc(100% - 30px), transparent);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent);
+  pointer-events: none;
+}
+:root.touch .app.touch .md-wysiwyg .ProseMirror {
+  padding-top: calc(var(--head-h) + 10px);
+}
+/* 源码模式、回收站预览、空白页不做「从下面滚过去」，直接让开顶栏 */
+:root.touch .app.touch .editor-wrap:has(.source-editor),
+:root.touch .app.touch .trash-preview,
+:root.touch .app.touch .editor > .pane-empty {
+  padding-top: var(--head-h);
+  box-sizing: border-box;
+}
+
+/* ---------- 格式工具栏：一条浮着的胶囊 ---------- */
+:root.touch .app.touch .format-bar {
+  height: 46px;
+  padding: 0 10px;
+  border-radius: 23px;
+  /* 工具栏下面就是正文，比顶栏按钮要不透一些，图标才看得清 */
+  background: color-mix(in srgb, var(--bg-editor) 86%, transparent);
+  color: var(--text);
+}
+
+/* ---------- 笔记列表 ---------- */
+:root.touch .app.touch .note-row {
+  border-radius: 16px;
+}
+:root.touch .app.touch .row-actions .ra {
+  border-radius: 16px;
+}
+
+/* ---------- 侧边栏抽屉：一块浮着的玻璃面板，不贴边 ---------- */
+:root.touch .app.mid > .sidebar {
+  top: calc(var(--sa-top) + 6px);
+  bottom: calc(var(--sa-bottom) + 6px);
+  left: calc(var(--sa-left) + 8px);
+  padding-left: 0;
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--touch-base) 66%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  border: 0.5px solid var(--glass-edge);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+:root.touch .app.mid > .sidebar > .titlebar {
+  height: 14px;
+}
+:root.touch .app.mid .side-foot {
+  padding-bottom: 8px;
+}
+.app .drawer-shade {
+  background: rgba(0, 0, 0, 0.16);
+}
+
+/* ---------- 弹出面板（设置、导出、历史…）和问 AI ---------- */
+:root.touch .sheet {
+  border-radius: 26px;
+  /* 面板里是表单，要看得清：只留一点点透 */
+  background: color-mix(in srgb, var(--bg-editor) 88%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  border: 0.5px solid var(--glass-edge);
+}
+:root.touch .app.mid .ai-panel {
+  top: calc(var(--sa-top) + 6px);
+  bottom: calc(var(--sa-bottom) + 6px);
+  right: calc(var(--sa-right) + 8px);
+  padding: 0;
+  border-radius: 26px;
+  background: color-mix(in srgb, var(--bg-editor) 74%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  border: 0.5px solid var(--glass-edge);
+  overflow: hidden;
+}
+
+/* ---------- 底部提示 ---------- */
+:root.touch .app.touch .toast {
+  border-radius: 22px;
+  padding: 10px 18px;
+  color: var(--text);
+  font-size: 13px;
+  bottom: calc(76px + var(--sa-bottom));
+}
+
+/* 系统「降低透明度」打开时：不模糊，用实色 */
+@media (prefers-reduced-transparency: reduce) {
+  :root.touch {
+    --glass-bg: var(--bg-editor);
+    --glass-blur: none;
+  }
+  :root.touch .app.mid > .sidebar,
+  :root.touch .sheet,
+  :root.touch .app.mid .ai-panel {
+    background: var(--bg-editor);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+:root.touch .app.touch .toast-undo {
+  color: var(--accent);
+  background: var(--selected);
+  border-radius: 12px;
+}

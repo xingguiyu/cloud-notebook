@@ -10,6 +10,8 @@ Notable changes in each version. 中文：[CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.m
 - Files that another device added are downloaded as soon as they show up.
 - Moving the library to another location now shows progress, downloads files that are only in iCloud first, and can be resumed if interrupted.
 - New notes open immediately, even while the library is still being checked against disk right after launch.
+- Touch devices get a glass look: round floating buttons and capsules, text scrolling under a blurred editor header, a floating sidebar drawer and panels.
+- iPhone: the safe area is read from the system, so content stays clear of the status bar when it moves to the side on a foldable.
 - Touch: swipe a note left for Pin, Encrypt and Delete; press and hold, then drag, to reorder. Scrolling the list no longer starts a drag.
 - Fixed: a heading that starts with a space showed up as `&#x20;` in the note list.
 
