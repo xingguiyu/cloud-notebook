@@ -917,6 +917,7 @@ setMigrateHandler(async (from, to) => {
 
 // 自动锁定前：先把加密笔记里没保存的改动写盘，再清掉明文
 setLockHandler(async () => {
+  editorRef.value?.commit()
   for (const p of [...saveTimers.keys()]) if (isLocked(p)) await flushSave(p)
   decrypted.value = {}
 })
@@ -995,32 +996,39 @@ function decryptNote(p: string) {
 // 自动保存：停止输入 400ms 后写盘
 // 每篇笔记各自一个计时器，快速切换笔记时不会互相取消保存
 const saveTimers = new Map<string, number>()
-const body = computed({
-  get: () => (current.value ? noteBody(current.value) ?? '' : ''),
-  set: (text: string) => {
-    const p = current.value
-    if (!p) return
-    // 编辑器里只有正文，头部原样拼回去
-    const md = withFront(plainText(p) ?? '', text)
-    if (isLocked(p)) decrypted.value[p] = md
-    else contents.value[p] = md
-    modified.value[p] = Date.now()
-    clearTimeout(saveTimers.get(p))
-    pendingSave.add(p)
-    saveTimers.set(
-      p,
-      window.setTimeout(async () => {
-        saveTimers.delete(p)
-        try {
-          await vault.write(p, await diskText(p))
-          scheduleDocPush(p)
-        } finally {
-          if (!saveTimers.has(p)) pendingSave.delete(p)
-        }
-      }, 400),
-    )
-  },
-})
+const body = computed(() => (current.value ? noteBody(current.value) ?? '' : ''))
+/** 改过名的笔记：旧路径 → 新路径。编辑器最后一段改动可能带着旧路径过来 */
+const movedTo = new Map<string, string>()
+
+/**
+ * 编辑器交出改动。`note` 是这份内容所属的笔记，不一定是当前打开的那篇：
+ * 编辑器攒 200ms 才通知，销毁时也会把剩下的发出来，这时 `current` 可能已经是刚点开的另一篇了。
+ */
+function setBody(text: string, note: string) {
+  let p = note
+  while (movedTo.has(p) && !(p in contents.value)) p = movedTo.get(p)!
+  // 已经删掉，或者已经重新锁上：没有地方可存
+  if (!(p in contents.value) || (isLocked(p) && decrypted.value[p] === undefined)) return
+  // 编辑器里只有正文，头部原样拼回去
+  const md = withFront(plainText(p) ?? '', text)
+  if (isLocked(p)) decrypted.value[p] = md
+  else contents.value[p] = md
+  modified.value[p] = Date.now()
+  clearTimeout(saveTimers.get(p))
+  pendingSave.add(p)
+  saveTimers.set(
+    p,
+    window.setTimeout(async () => {
+      saveTimers.delete(p)
+      try {
+        await vault.write(p, await diskText(p))
+        scheduleDocPush(p)
+      } finally {
+        if (!saveTimers.has(p)) pendingSave.delete(p)
+      }
+    }, 400),
+  )
+}
 
 /** 立即写盘某篇笔记还没保存的改动 */
 async function flushSave(p: string) {
@@ -1043,6 +1051,8 @@ async function relocate(p: string, target: string) {
   } catch {
     return false
   }
+  movedTo.set(p, target)
+  movedTo.delete(target)
   if (docs.value[p]) {
     await google.moveDoc(p, target)
     docs.value = await google.docs()
@@ -1076,6 +1086,8 @@ async function renameByTitle(p: string) {
 
 watch(current, async (_, prev) => {
   if (!prev) return
+  // 这时编辑器还是上一篇的：让它先把没通知的改动交出来，再锁定、改名
+  editorRef.value?.commit()
   // 离开加密笔记立即重新锁定（和 Bear 一致）：再打开要重新输入密码
   if (isLocked(prev) && lockState.key) await relock(prev)
   renameByTitle(prev)
@@ -2002,7 +2014,7 @@ onMounted(async () => {
         @forgot="pwDialog = { mode: 'recover' }"
       />
       <template v-else-if="current">
-        <MarkdownEditor ref="editorRef" :key="current" v-model="body" :source="source" :note-path="current" :highlight="searchTerms" class="editor-body" />
+        <MarkdownEditor ref="editorRef" :key="current" :model-value="body" @update:model-value="setBody" :source="source" :note-path="current" :highlight="searchTerms" class="editor-body" />
         <FormatBar
           v-if="!source"
           @exec="editorRef?.exec($event)"

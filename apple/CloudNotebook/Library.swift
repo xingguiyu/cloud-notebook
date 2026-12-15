@@ -7,213 +7,447 @@ struct Note: Identifiable, Hashable {
     let path: String
     var title: String
     var excerpt: String
+    var tags: [String]
     var modified: Date
     var pinned: Bool
-    /// 加密笔记：磁盘上是密文信封
+    /// 加密笔记：磁盘上是密文
     var locked: Bool
-    var tags: [String]
+    /// 正文还没读到（多半还在 iCloud 上没下载完）
+    var missing: Bool
 
     var id: String { path }
     var folder: String { (path as NSString).deletingLastPathComponent }
 }
 
-/// 笔记库：就是 iCloud 容器里的一个文件夹，里面是普通的 Markdown 文件。
-/// 和桌面版读写的是同一个文件夹、同一种格式。
+struct TrashItem: Decodable, Identifiable {
+    let id: String
+    let path: String
+    let deleted_at: Double
+    let is_dir: Bool
+    var name: String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
+    var deleted: Date { Date(timeIntervalSince1970: deleted_at / 1000) }
+}
+
+/// 列表里看哪些笔记
+enum Scope: Hashable {
+    case all, folder(String), tag(String), trash
+
+    var title: String {
+        switch self {
+        case .all: "全部笔记"
+        case .folder(let f): (f as NSString).lastPathComponent
+        case .tag(let t): "#" + t
+        case .trash: "回收站"
+        }
+    }
+}
+
+/// 笔记库：一个普通文件夹，里面是 Markdown 文件，和桌面版是同一个、同一种格式。
+/// 读写都经过共用的 Rust 核心（`Core`），这里管的是界面要用的状态。
 @MainActor
 @Observable
 final class Library {
     static let container = "iCloud.com.qxsclass.cloudnotebook"
+    private static let metaFile = ".cloudnotebook/meta.json"
+
+    private struct Entry: Decodable {
+        let path: String
+        let is_dir: Bool
+        let modified: Double
+        let children: [Entry]
+    }
+    private struct Snapshot: Decodable {
+        struct Cached: Decodable { let path: String; let modified: Double; let content: String }
+        let tree: [Entry]
+        let notes: [Cached]
+    }
+    private struct Hit: Decodable { let path: String }
+    private struct LockStatus: Decodable { let configured: Bool; let unlocked: Bool; let hint: String? }
 
     private(set) var root: URL?
+    private(set) var usingICloud = false
+    private(set) var loading = true
     private(set) var notes: [Note] = []
     private(set) var folders: [String] = []
-    private(set) var loading = true
-    /// 没拿到 iCloud 容器（没登录 iCloud、关了 iCloud 云盘）时退回应用自己的目录
-    private(set) var usingICloud = false
+    /// 要告诉用户的错误
+    var problem: String?
 
-    /// 找到笔记库并读出笔记列表。向系统要 iCloud 容器可能要等一会儿，不能在主线程上做。
+    /// 磁盘上的原文（加密笔记就是密文）
+    private var contents: [String: String] = [:]
+    private var diskModified: [String: Double] = [:]
+    private var pinned: [String] = []
+    /// 有保存还没写完的笔记：重新扫描时以内存里的为准
+    private var saving: [String: Int] = [:]
+    private var scanning = false
+    private var scanAgain = false
+    @ObservationIgnored private var query: NSMetadataQuery?
+    @ObservationIgnored private var rescanTask: Task<Void, Never>?
+
+    var tags: [String] { Array(Set(notes.flatMap(\.tags))).sorted() }
+
+    // MARK: 打开
+
     func open() async {
-        let found = await Task.detached { () -> (URL, Bool) in
-            if let url = FileManager.default.url(forUbiquityContainerIdentifier: Library.container) {
-                return (url.appendingPathComponent("Documents"), true)
-            }
-            let local = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Cloud Notebook")
-            return (local, false)
-        }.value
-        root = found.0
-        usingICloud = found.1
-        try? FileManager.default.createDirectory(at: found.0, withIntermediateDirectories: true)
+        guard root == nil else { return }
+        let found = await Task.detached { Library.locate() }.value
+        // 索引库放在应用自己的目录里。Mac 上「应用支持」是所有应用共用的，要再分一层
+        let data = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(found.test ? "CloudNotebook-test" : Bundle.main.bundleIdentifier ?? "CloudNotebook")
+        do {
+            try await Core.run("open", ["root": found.url.path, "data": data.path])
+        } catch {
+            problem = error.localizedDescription
+            loading = false
+            return
+        }
+        root = found.url
+        usingICloud = found.icloud
+        // 先用上次的缓存画出列表，再在后台对照磁盘
+        if let snap: Snapshot = try? await Core.optional("snapshot") {
+            for n in snap.notes { contents[n.path] = n.content; diskModified[n.path] = n.modified }
+            rebuild(snap.tree)
+        }
+        await loadPins()
+        await refreshLock()
         await rescan()
+        if found.icloud { watchICloud() }
     }
 
+    nonisolated private static func locate() -> (url: URL, icloud: Bool, test: Bool) {
+        let fm = FileManager.default
+        #if DEBUG
+        // 开发时指到一个测试文件夹，不碰真的笔记库
+        if let dir = ProcessInfo.processInfo.environment["CN_ROOT"] { return (SelfTest.root(dir), false, true) }
+        #endif
+        if let url = fm.url(forUbiquityContainerIdentifier: container) {
+            return (url.appendingPathComponent("Documents"), true, false)
+        }
+        return (fm.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("Cloud Notebook"), false, false)
+    }
+
+    /// 别的设备改了笔记，系统会更新这个查询的结果：攒一小会儿再重新扫描
+    private func watchICloud() {
+        let q = NSMetadataQuery()
+        q.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
+        q.predicate = NSPredicate(format: "%K LIKE '*'", NSMetadataItemFSNameKey)
+        for name in [Notification.Name.NSMetadataQueryDidUpdate, .NSMetadataQueryDidFinishGathering] {
+            NotificationCenter.default.addObserver(forName: name, object: q, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.rescanSoon() }
+            }
+        }
+        q.start()
+        query = q
+    }
+
+    private func rescanSoon() {
+        rescanTask?.cancel()
+        rescanTask = Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { await rescan() }
+        }
+    }
+
+    // MARK: 扫描
+
     func rescan() async {
-        guard let root else { return }
-        let scanned = await Task.detached { Library.scan(root) }.value
-        notes = scanned.notes
-        folders = scanned.folders
-        loading = false
+        guard root != nil else { return }
+        // 正在扫描时又来一次：这一轮结束后再扫一遍，不并排跑
+        if scanning { scanAgain = true; return }
+        scanning = true
+        defer { scanning = false; loading = false }
+        repeat {
+            scanAgain = false
+            if usingICloud { try? await Core.run("download") }
+            guard let tree: [Entry] = try? await Core.call("tree") else { return }
+            let files = Self.flatten(tree)
+            let live = Set(files.map(\.path))
+            for p in contents.keys where !live.contains(p) && saving[p] == nil { contents[p] = nil; diskModified[p] = nil }
+            let stale = files.filter { contents[$0.path] == nil || diskModified[$0.path] != $0.modified }
+            if !stale.isEmpty, let texts: [String: String] = try? await Core.call("read_many", ["paths": stale.map(\.path)]) {
+                for f in stale where saving[f.path] == nil {
+                    guard let text = texts[f.path] else { continue }
+                    // 内容真的变了（别的设备改的）才丢掉解开的明文；自己刚存的不算，否则存一次就锁上一次
+                    if contents[f.path] != text { plain[f.path] = nil }
+                    contents[f.path] = text
+                    diskModified[f.path] = f.modified
+                }
+            }
+            await loadPins()
+            rebuild(tree)
+        } while scanAgain
+    }
+
+    private static func flatten(_ es: [Entry]) -> [Entry] { es.flatMap { $0.is_dir ? flatten($0.children) : [$0] } }
+    private static func dirs(_ es: [Entry]) -> [String] { es.filter(\.is_dir).flatMap { [$0.path] + dirs($0.children) } }
+
+    private func rebuild(_ tree: [Entry]) {
+        folders = Self.dirs(tree)
+        let old = Dictionary(uniqueKeysWithValues: notes.map { ($0.path, $0) })
+        let pins = Set(pinned)
+        var next = Self.flatten(tree).map { f -> Note in
+            var modified = Date(timeIntervalSince1970: f.modified / 1000)
+            // 正在保存的：内存里的修改时间更新
+            if saving[f.path] != nil, let o = old[f.path] { modified = o.modified }
+            return Self.describe(f.path, contents[f.path], modified: modified, pinned: pins.contains(f.path))
+        }
+        // 刚新建、还没落盘的笔记先留着
+        let have = Set(next.map(\.path))
+        next += notes.filter { saving[$0.path] != nil && !have.contains($0.path) }
+        notes = next
+        sort()
+    }
+
+    private func sort() {
+        notes.sort { a, b in a.pinned != b.pinned ? a.pinned : a.modified > b.modified }
+    }
+
+    private static func describe(_ path: String, _ text: String?, modified: Date, pinned: Bool) -> Note {
+        let file = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        let locked = text?.contains(NoteText.lockedMark) ?? false
+        return Note(
+            path: path,
+            title: text.flatMap(NoteText.title) ?? file,
+            excerpt: locked ? "" : text.map(NoteText.excerpt) ?? "",
+            tags: locked ? [] : text.map(NoteText.tags) ?? [],
+            modified: modified, pinned: pinned, locked: locked, missing: text == nil
+        )
+    }
+
+    // MARK: 查找
+
+    func note(_ path: String?) -> Note? { notes.first { $0.path == path } }
+
+    func list(_ scope: Scope) -> [Note] {
+        switch scope {
+        case .all, .trash: notes
+        case .folder(let f): notes.filter { $0.folder == f || $0.folder.hasPrefix(f + "/") }
+        case .tag(let t): notes.filter { $0.tags.contains { $0 == t || $0.hasPrefix(t + "/") } }
+        }
+    }
+
+    /// 正文里出现这些词的笔记（走核心的全文索引）
+    func find(_ text: String) async -> Set<String> {
+        let hits: [Hit]? = try? await Core.call("find", ["query": text])
+        return Set((hits ?? []).map(\.path))
     }
 
     // MARK: 读写
 
-    func read(_ path: String) -> String {
-        guard let root else { return "" }
-        return (try? String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)) ?? ""
+    /// 编辑器要显示的内容；加密笔记没解锁、或者还没下载到时是 nil
+    func text(_ path: String) -> String? {
+        guard let raw = contents[path] else { return nil }
+        return raw.contains(NoteText.lockedMark) ? plain[path] : raw
     }
 
-    /// 保存正文，并马上更新列表里这一篇的标题和摘要
     func save(_ path: String, markdown: String) {
-        guard let root else { return }
-        let url = root.appendingPathComponent(path)
-        // 内容没变就不写：每写一次 iCloud 都要上传一次
-        if let old = try? String(contentsOf: url, encoding: .utf8), old == markdown { return }
-        do {
-            try markdown.write(to: url, atomically: true, encoding: .utf8)
-        } catch {
-            return
-        }
-        if let i = notes.firstIndex(where: { $0.path == path }) {
-            notes[i].title = Library.title(of: markdown, path: path)
-            notes[i].excerpt = Library.excerpt(of: markdown)
-            notes[i].tags = Library.tags(of: markdown)
-            notes[i].modified = .now
+        guard let old = contents[path], text(path) != markdown else { return }
+        if old.contains(NoteText.lockedMark) {
+            // 上锁前都先让编辑器交过稿，锁上之后再来的不收：收了明文又会留在内存里，也没有密钥可存
+            guard unlocked, plain[path] != nil else { return }
+            plain[path] = markdown
+            write(path) { try await Core.call("seal", ["markdown": markdown]) }
+        } else {
+            contents[path] = markdown
+            write(path) { markdown }
         }
     }
 
-    /// 新建一篇空笔记，返回它的路径
-    func create(in folder: String) -> String? {
-        guard let root else { return nil }
-        let dir = folder.isEmpty ? root : root.appendingPathComponent(folder)
-        var name = "未命名.md"
+    /// 列表立刻更新，文件在后台写
+    private func write(_ path: String, _ make: @escaping () async throws -> String) {
+        let pin = pinned.contains(path)
+        func show(_ text: String) {
+            let n = Self.describe(path, text, modified: .now, pinned: pin)
+            if let i = notes.firstIndex(where: { $0.path == path }) { notes[i] = n } else { notes.append(n) }
+            sort()
+        }
+        if let now = contents[path] { show(now) }
+        saving[path, default: 0] += 1
+        Task {
+            do {
+                let text = try await make()
+                contents[path] = text
+                show(text)
+                try await Core.run("write", ["path": path, "content": text])
+            } catch {
+                problem = "没能保存「\(note(path)?.title ?? path)」：\(error.localizedDescription)"
+            }
+            saving[path, default: 1] -= 1
+            if saving[path] == 0 { saving[path] = nil }
+        }
+    }
+
+    /// 新建一篇，马上返回路径，文件在后台写
+    func create(in scope: Scope) -> String {
+        var dir = ""
+        var body = "# \n"
+        if case .folder(let f) = scope { dir = f + "/" }
+        if case .tag(let t) = scope { body += "\n#\(t)\n" }
+        var path = "\(dir)未命名.md"
         var n = 2
-        while FileManager.default.fileExists(atPath: dir.appendingPathComponent(name).path) {
-            name = "未命名 \(n).md"
-            n += 1
-        }
-        let path = folder.isEmpty ? name : "\(folder)/\(name)"
-        let body = "# \n"
-        do {
-            try body.write(to: root.appendingPathComponent(path), atomically: true, encoding: .utf8)
-        } catch {
-            return nil
-        }
-        notes.insert(Note(path: path, title: "", excerpt: "", modified: .now, pinned: false, locked: false, tags: []), at: notes.firstIndex(where: { !$0.pinned }) ?? notes.count)
+        while contents[path] != nil || notes.contains(where: { $0.path == path }) { path = "\(dir)未命名 \(n).md"; n += 1 }
+        contents[path] = body
+        write(path) { body }
         return path
     }
 
-    // MARK: 扫描（在后台线程上跑）
-
-    private struct Scan {
-        var notes: [Note]
-        var folders: [String]
+    /// 离开一篇还叫「未命名」的笔记时，按标题给文件改个像样的名字。返回新路径
+    @discardableResult
+    func tidyName(_ path: String) async -> String {
+        let file = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        guard file.hasPrefix("未命名") || file.hasPrefix("Untitled"), saving[path] == nil,
+              let text = contents[path], let title = NoteText.title(of: text) else { return path }
+        let name = String(title.replacing(/[\/\\:*?"<>|\n]/, with: " ").trimmingCharacters(in: CharacterSet(charactersIn: ". ")).prefix(60))
+        guard !name.isEmpty, name != file else { return path }
+        return await move(path, to: (path as NSString).deletingLastPathComponent, name: name)
     }
 
-    nonisolated private static func scan(_ root: URL) -> Scan {
-        let fm = FileManager.default
-        let pinned = Set(pinnedPaths(root))
-        var notes: [Note] = []
-        var folders: Set<String> = []
-
-        func walk(_ dir: URL, _ rel: String) {
-            guard let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey], options: []) else { return }
-            for item in items {
-                let name = item.lastPathComponent
-                // 其它设备新建的文件先以 `.名字.icloud` 占位：叫系统下载，下次扫描就能读到
-                if name.hasPrefix("."), name.hasSuffix(".icloud") {
-                    let real = String(name.dropFirst().dropLast(7))
-                    try? fm.startDownloadingUbiquitousItem(at: dir.appendingPathComponent(real))
-                    continue
-                }
-                if name.hasPrefix(".") { continue }
-                let path = rel.isEmpty ? name : "\(rel)/\(name)"
-                let values = try? item.resourceValues(forKeys: [.isDirectoryKey, .contentModificationDateKey])
-                if values?.isDirectory == true {
-                    // assets 是笔记图片目录，不是分组
-                    if name == "assets" { continue }
-                    folders.insert(path)
-                    walk(item, path)
-                } else if item.pathExtension == "md" {
-                    try? fm.startDownloadingUbiquitousItem(at: item)
-                    let text = (try? String(contentsOf: item, encoding: .utf8)) ?? ""
-                    let locked = text.hasPrefix("<!-- cloudnotebook:locked")
-                    notes.append(Note(
-                        path: path,
-                        title: locked ? (name as NSString).deletingPathExtension : title(of: text, path: path),
-                        excerpt: locked ? "" : excerpt(of: text),
-                        modified: values?.contentModificationDate ?? .distantPast,
-                        pinned: pinned.contains(path),
-                        locked: locked,
-                        tags: locked ? [] : tags(of: text)
-                    ))
-                }
-            }
+    @discardableResult
+    func move(_ path: String, to folder: String, name: String? = nil) async -> String {
+        let base = name ?? ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        let dir = folder.isEmpty ? "" : folder + "/"
+        var to = "\(dir)\(base).md"
+        if to == path { return path }
+        var n = 2
+        while contents[to] != nil { to = "\(dir)\(base) \(n).md"; n += 1 }
+        do {
+            try await Core.run("rename", ["from": path, "to": to])
+        } catch {
+            problem = error.localizedDescription
+            return path
         }
-        walk(root, "")
-        // 置顶的在前，其余按修改时间从新到旧
-        notes.sort { a, b in a.pinned != b.pinned ? a.pinned : a.modified > b.modified }
-        return Scan(notes: notes, folders: folders.sorted())
+        contents[to] = contents.removeValue(forKey: path)
+        plain[to] = plain.removeValue(forKey: path)
+        diskModified[path] = nil
+        if let i = pinned.firstIndex(of: path) { pinned[i] = to; await savePins() }
+        await rescan()
+        return to
     }
 
-    /// 置顶记在笔记库里的 `.cloudnotebook/meta.json`，和桌面版共用
-    nonisolated private static func pinnedPaths(_ root: URL) -> [String] {
-        guard let data = try? Data(contentsOf: root.appendingPathComponent(".cloudnotebook/meta.json")),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
-        return json["pinned"] as? [String] ?? []
+    // MARK: 置顶。记在笔记库的 meta.json 里，和桌面版共用，跟着同步
+
+    func togglePin(_ path: String) {
+        if let i = pinned.firstIndex(of: path) { pinned.remove(at: i) } else { pinned.insert(path, at: 0) }
+        if let i = notes.firstIndex(where: { $0.path == path }) { notes[i].pinned.toggle() }
+        sort()
+        Task { await savePins() }
     }
 
-    // MARK: 从正文里取标题、摘要、标签
-
-    /// 去掉开头的 front matter（`---` 包起来的那段）
-    nonisolated static func body(of text: String) -> String {
-        guard text.hasPrefix("---\n"), let end = text.range(of: "\n---\n", range: text.index(text.startIndex, offsetBy: 3)..<text.endIndex) else { return text }
-        return String(text[end.upperBound...])
+    private func readMeta() async -> [String: Any]? {
+        guard let text: String = try? await Core.call("read", ["path": Self.metaFile]) else { return nil }
+        return try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
     }
 
-    nonisolated static func title(of text: String, path: String) -> String {
-        for line in body(of: text).split(separator: "\n", omittingEmptySubsequences: true) {
-            if line.hasPrefix("# ") {
-                let t = decodeEntities(String(line.dropFirst(2))).trimmingCharacters(in: .whitespaces)
-                if !t.isEmpty { return t }
-            }
-            break
+    private func loadPins() async {
+        if let meta = await readMeta() { pinned = meta["pinned"] as? [String] ?? [] }
+    }
+
+    private func savePins() async {
+        let pins = pinned
+        var meta = await readMeta()
+        // 文件在但读不出来（没下载完、写坏了）：不能拿空的去覆盖，桌面版的排序等信息也在里面
+        if meta == nil, let root, FileManager.default.fileExists(atPath: root.appendingPathComponent(Self.metaFile).path) {
+            problem = "置顶没能保存：设置文件暂时读不到"
+            return
         }
-        return ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        meta = meta ?? [:]
+        meta?["pinned"] = pins
+        guard let data = try? JSONSerialization.data(withJSONObject: meta ?? [:], options: [.prettyPrinted, .sortedKeys]) else { return }
+        do {
+            try await Core.run("write", ["path": Self.metaFile, "content": String(decoding: data, as: UTF8.self)])
+        } catch { problem = error.localizedDescription }
     }
 
-    nonisolated static func excerpt(of text: String) -> String {
-        var lines: [String] = []
-        var inCode = false
-        var skippedTitle = false
-        for raw in body(of: text).split(separator: "\n", omittingEmptySubsequences: true) {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("```") { inCode.toggle(); continue }
-            if inCode { continue }
-            if !skippedTitle, line.hasPrefix("# ") { skippedTitle = true; continue }
-            if line.hasPrefix("![") || line.hasPrefix("|") { continue }
-            let plain = decodeEntities(line)
-                .replacingOccurrences(of: #"(^|\s)#[^\s#]+"#, with: "", options: .regularExpression)
-                .replacingOccurrences(of: #"[#>*_`\[\]]"#, with: "", options: .regularExpression)
-                .trimmingCharacters(in: .whitespaces)
-            if !plain.isEmpty { lines.append(plain) }
-            if lines.joined().count > 160 { break }
-        }
-        return String(lines.joined(separator: " ").prefix(200))
+    // MARK: 回收站
+
+    func trash(_ path: String) async {
+        do {
+            try await Core.run("trash", ["path": path])
+            contents[path] = nil
+            plain[path] = nil
+            notes.removeAll { $0.path == path }
+            if pinned.contains(path) { pinned.removeAll { $0 == path }; await savePins() }
+        } catch { problem = error.localizedDescription }
     }
 
-    nonisolated static func tags(of text: String) -> [String] {
-        guard let re = try? NSRegularExpression(pattern: #"(?:^|\s)#([^\s#]+)"#, options: [.anchorsMatchLines]) else { return [] }
-        let body = body(of: text)
-        var seen: [String] = []
-        for m in re.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
-            if let r = Range(m.range(at: 1), in: body) {
-                let tag = String(body[r])
-                if !seen.contains(tag) { seen.append(tag) }
-            }
-        }
-        return seen
+    func trashed() async -> [TrashItem] { (try? await Core.call("trash_list")) ?? [] }
+
+    func restore(_ item: TrashItem) async {
+        do {
+            let _: String = try await Core.call("restore", ["id": item.id, "path": item.path])
+            await rescan()
+        } catch { problem = error.localizedDescription }
     }
 
-    nonisolated private static func decodeEntities(_ s: String) -> String {
-        s.replacingOccurrences(of: "&#x20;", with: " ").replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">")
+    func deleteForever(_ item: TrashItem) async {
+        do { try await Core.run("delete_forever", ["id": item.id]) } catch { problem = error.localizedDescription }
+    }
+
+    // MARK: 加密笔记
+
+    /// 解锁后的明文，只在内存里
+    private var plain: [String: String] = [:]
+    private(set) var unlocked = false
+    private(set) var hasPassword = false
+    private(set) var passwordHint: String?
+
+    private func refreshLock() async {
+        do {
+            let s: LockStatus = try await Core.call("lock_status")
+            (hasPassword, unlocked, passwordHint) = (s.configured, s.unlocked, s.hint)
+        } catch { problem = error.localizedDescription }
+    }
+
+    /// 密码不对返回 false。输错五次以后要等一会儿，每错一次翻倍
+    func unlock(_ password: String) async throws -> Bool {
+        let d = UserDefaults.standard
+        let wait = d.double(forKey: "lock.until") - Date.now.timeIntervalSince1970
+        if wait > 0 { throw CoreError("输错太多次，\(Int(wait.rounded(.up))) 秒后再试") }
+        let ok: Bool = try await Core.call("lock_unlock", ["password": password])
+        let fails = ok ? 0 : d.integer(forKey: "lock.fails") + 1
+        d.set(fails, forKey: "lock.fails")
+        if fails >= 5 { d.set(Date.now.timeIntervalSince1970 + min(3600, 30 * pow(2, Double(fails - 5))), forKey: "lock.until") }
+        unlocked = ok
+        return ok
+    }
+
+    /// 第一次设密码，返回恢复密钥
+    func setPassword(_ password: String, hint: String) async throws -> String {
+        let key: String = try await Core.call("lock_setup", ["password": password, "hint": hint])
+        await refreshLock()
+        return key
+    }
+
+    /// 解开一篇给编辑器看
+    func reveal(_ path: String) async throws {
+        guard let raw = contents[path], raw.contains(NoteText.lockedMark), plain[path] == nil else { return }
+        plain[path] = try await Core.call("unseal", ["envelope": raw]) as String
+    }
+
+    /// 上锁之前要先让编辑器把没交的改动交过来（`EditorHost.flushAndWait`）
+    func lock() async {
+        guard unlocked else { return }
+        // 等正在写的加密笔记写完：锁了就没有密钥可写
+        for _ in 0..<50 where saving.keys.contains(where: { plain[$0] != nil }) { try? await Task.sleep(for: .milliseconds(100)) }
+        plain = [:]
+        unlocked = false
+        try? await Core.run("lock_lock")
+    }
+
+    /// 加密一篇普通笔记（要先解锁）
+    func encrypt(_ path: String) async {
+        guard let text = contents[path], !text.contains(NoteText.lockedMark) else { return }
+        plain[path] = text
+        write(path) { try await Core.call("seal", ["markdown": text]) }
+    }
+
+    /// 取消加密（要先解锁）
+    func decrypt(_ path: String) async {
+        do {
+            try await reveal(path)
+            guard let text = plain[path] else { return }
+            plain[path] = nil
+            contents[path] = text
+            write(path) { text }
+        } catch { problem = error.localizedDescription }
     }
 }

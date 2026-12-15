@@ -9,10 +9,10 @@ export default defineConfig({
   base: './',
   resolve: {
     alias: [
-      { find: '@tauri-apps/api/core', replacement: shim },
-      { find: '@tauri-apps/api/event', replacement: shim },
-      { find: '@tauri-apps/api/webview', replacement: shim },
-      { find: '@tauri-apps/plugin-opener', replacement: shim },
+      // 编辑器用到的 Tauri 模块一律换成桥；漏掉一个，页面一打开就会报错、整片空白
+      { find: /^@tauri-apps\/.*$/, replacement: shim },
+      // 标题左边的 H1–H6 标记点开的是桌面的原生菜单，原生外壳里用键盘上方的格式工具栏
+      { find: /^(\.\.?\/)+native\/menu$/, replacement: shim },
     ],
   },
   build: {

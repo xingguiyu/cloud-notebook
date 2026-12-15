@@ -6,6 +6,12 @@
   </head>
   <body>
     <div id="app"></div>
+    <script>
+      // 网页里的错误交给原生一侧打日志，否则出了错只看到一片空白
+      const report = (message) => window.webkit?.messageHandlers?.cn?.postMessage({ kind: 'error', message: String(message) })
+      addEventListener('error', (e) => report(`${e.message} @ ${e.filename}:${e.lineno}:${e.colno}`))
+      addEventListener('unhandledrejection', (e) => report(e.reason?.stack ?? e.reason))
+    </script>
     <script type="module" src="/src/embed/main.ts"></script>
   </body>
 </html>

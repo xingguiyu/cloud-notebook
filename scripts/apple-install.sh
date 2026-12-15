@@ -10,6 +10,7 @@ if [ -z "$DEVICE" ]; then
 fi
 [ -n "$DEVICE" ] || { echo "没有找到已配对的 iPhone" >&2; exit 1; }
 cd "$ROOT"
+./scripts/apple-core.sh ios
 pnpm vite build -c vite.editor.config.ts
 cd "$ROOT/apple"
 xcodegen generate

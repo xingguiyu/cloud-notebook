@@ -2,18 +2,21 @@ name: CloudNotebook
 options:
   bundleIdPrefix: com.qxsclass
   deploymentTarget:
-    iOS: "27.1"
+    iOS: "26.0"
+    macOS: "26.0"
   createIntermediateGroups: true
 settings:
   base:
     DEVELOPMENT_TEAM: X3444CFQHD
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "2"
 targets:
+  # 一个目标同时出 iPhone、iPad、Mac
   CloudNotebook:
     type: application
-    platform: iOS
+    platform: auto
+    supportedDestinations: [iOS, macOS]
     sources:
       - path: CloudNotebook
         excludes: ["Editor/**"]
@@ -33,3 +36,10 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
         TARGETED_DEVICE_FAMILY: "1,2"
+        ARCHS: arm64
+        # 共用的 Rust 核心（../core），由 scripts/apple-core.sh 编成静态库
+        SWIFT_OBJC_BRIDGING_HEADER: CloudNotebook/Core.h
+        OTHER_LDFLAGS: ["-lcn_core"]
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": $(PROJECT_DIR)/lib/ios
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": $(PROJECT_DIR)/lib/sim
+        "LIBRARY_SEARCH_PATHS[sdk=macosx*]": $(PROJECT_DIR)/lib/macos

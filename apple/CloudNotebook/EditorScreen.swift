@@ -1,50 +1,157 @@
+import PhotosUI
 import SwiftUI
 
 /// 一篇笔记：正文是嵌入的编辑器，按钮是系统的工具栏项。
 /// 工具栏项交给系统摆：竖着拿在顶上，折叠屏展开横拿时系统自己把它们排进侧边的竖栏里。
 struct EditorScreen: View {
     @Environment(Library.self) private var library
+    @Environment(EditorHost.self) private var editor
+    @Environment(\.scenePhase) private var scenePhase
     let path: String
     @State private var source = false
     @State private var showInfo = false
+    @State private var picked: PhotosPickerItem?
 
-    private var note: Note? { library.notes.first { $0.path == path } }
+    private var note: Note? { library.note(path) }
+    private var text: String? { library.text(path) }
 
     var body: some View {
-        Group {
-            if note?.locked == true {
-                ContentUnavailableView("加密笔记", systemImage: "lock.fill", description: Text("这个原型还不能解锁加密笔记"))
-            } else {
-                EditorWebView(path: path, source: source)
-                    .ignoresSafeArea(.keyboard)
+        @Bindable var editor = editor
+        content
+            .navigationTitle(note?.title ?? "")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { if let text { items(text) } }
+            .photosPicker(isPresented: $editor.pickingImage, selection: $picked, matching: .images)
+            .onChange(of: picked) { _, item in
+                picked = nil
+                if let item { insert(item) }
             }
-        }
-        .navigationTitle(note?.title.isEmpty == false ? note!.title : "未命名")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                ShareLink(item: library.read(path)) {
-                    Label("分享", systemImage: "square.and.arrow.up")
-                }
-                Button { showInfo = true } label: {
-                    Label("信息", systemImage: "info.circle")
-                }
-                .popover(isPresented: $showInfo) { info.presentationCompactAdaptation(.popover) }
-                Button { source.toggle() } label: {
-                    Label(source ? "预览" : "Markdown", systemImage: source ? "eye" : "chevron.left.forwardslash.chevron.right")
+            .alert("插入链接", isPresented: $editor.askingLink) {
+                TextField("https://", text: $editor.linkDraft)
+                Button("取消", role: .cancel) {}
+                Button("插入") { editor.insertLink() }
+            }
+            // 解锁后就把这篇的明文准备好
+            .task(id: "\(path) \(library.unlocked) \(note?.locked == true)") {
+                if library.unlocked, note?.locked == true {
+                    do { try await library.reveal(path) } catch { library.problem = error.localizedDescription }
                 }
             }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if let text {
+            EditorWebView(path: path, text: text, source: source)
+                .ignoresSafeArea(.container)
+                // 切换应用时系统会给界面拍快照：别把加密笔记的内容拍进去
+                .overlay { if note?.locked == true && scenePhase != .active { Rectangle().fill(.background).ignoresSafeArea() } }
+        } else if note?.missing == true {
+            ContentUnavailableView("正在从 iCloud 下载", systemImage: "icloud.and.arrow.down", description: Text("下载好之后会自动显示"))
+        } else if library.unlocked {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            PasswordForm {}
         }
     }
 
-    private var info: some View {
-        let text = Library.body(of: library.read(path))
-        return VStack(alignment: .leading, spacing: 8) {
-            LabeledContent("字数", value: "\(text.filter { !$0.isWhitespace }.count)")
+    @ToolbarContentBuilder
+    private func items(_ text: String) -> some ToolbarContent {
+        ToolbarItemGroup(placement: .primaryAction) {
+            ShareLink(item: NoteText.body(of: text)) { Label("分享", systemImage: "square.and.arrow.up") }
+            Button { showInfo = true } label: { Label("信息", systemImage: "info.circle") }
+                .popover(isPresented: $showInfo) { info(text).presentationCompactAdaptation(.popover) }
+            Button { source.toggle() } label: {
+                Label(source ? "预览" : "Markdown", systemImage: source ? "eye" : "chevron.left.forwardslash.chevron.right")
+            }
+        }
+        #if os(macOS)
+        ToolbarItemGroup(placement: .secondaryAction) { FormatButtons(editor: editor) }
+        #endif
+    }
+
+    private func info(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            LabeledContent("字数", value: "\(NoteText.body(of: text).filter { !$0.isWhitespace }.count)")
             LabeledContent("位置", value: path)
             if let note { LabeledContent("修改", value: note.modified.formatted(date: .abbreviated, time: .shortened)) }
         }
         .padding()
         .frame(minWidth: 260)
     }
+
+    private func insert(_ item: PhotosPickerItem) {
+        let path = path
+        Task {
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self) else { throw CoreError("读不到这张图片") }
+                try await editor.insertImage(data, into: path)
+            } catch { library.problem = error.localizedDescription }
+        }
+    }
 }
+
+/// 格式按钮：iPhone 上浮在键盘上面，Mac 上在工具栏里
+struct FormatButtons: View {
+    let editor: EditorHost
+
+    var body: some View {
+        Menu {
+            ForEach(1..<5) { n in Button("标题 \(n)") { editor.exec("h\(n)") } }
+            Button("正文") { editor.exec("paragraph") }
+        } label: { Label("标题", systemImage: "textformat.size") }
+        button("待办", "checklist", "todo")
+        button("列表", "list.bullet", "bullet")
+        button("编号列表", "list.number", "ordered")
+        button("粗体", "bold", "bold")
+        button("斜体", "italic", "italic")
+        button("删除线", "strikethrough", "strike")
+        button("行内代码", "chevron.left.forwardslash.chevron.right", "code")
+        Button { editor.linkDraft = ""; editor.askingLink = true } label: { Label("链接", systemImage: "link") }
+        Button { editor.pickingImage = true } label: { Label("图片", systemImage: "photo") }
+        button("引用", "text.quote", "quote")
+        button("代码块", "curlybraces", "codeblock")
+        button("表格", "tablecells", "table")
+        button("分隔线", "minus", "hr")
+    }
+
+    private func button(_ title: String, _ icon: String, _ command: String) -> some View {
+        Button { editor.exec(command) } label: { Label(title, systemImage: icon) }
+    }
+}
+
+#if os(iOS)
+/// 键盘上面那条格式工具栏
+struct KeyboardBar: View {
+    let editor: EditorHost
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    FormatButtons(editor: editor)
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.plain)
+                        .frame(width: 42, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .padding(.horizontal, 8)
+            }
+            .scrollIndicators(.hidden)
+            .clipShape(Capsule())
+            .glassEffect(.regular, in: .capsule)
+            Button { editor.hideKeyboard() } label: {
+                Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44).contentShape(Circle())
+            }
+            .accessibilityLabel("收起键盘")
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
+    }
+}
+#endif

@@ -46,7 +46,11 @@ import '@milkdown/kit/prose/view/style/prosemirror.css'
 import '@milkdown/kit/prose/tables/style/tables.css'
 
 const props = defineProps<{ modelValue: string; source: boolean; notePath: string; highlight?: string[] }>()
-const emit = defineEmits<{ 'update:modelValue': [string] }>()
+/**
+ * 第二个参数是这份内容属于哪篇笔记。改动是攒一会儿才发的，发出来时界面可能已经换到另一篇了，
+ * 所以接收方必须按它来存，不能存到「当前打开的那篇」——那样会用上一篇的内容盖掉新打开的笔记。
+ */
+const emit = defineEmits<{ 'update:modelValue': [markdown: string, note: string] }>()
 
 const root = ref<HTMLElement>()
 let editor: Editor | null = null
@@ -214,7 +218,7 @@ onMounted(async () => {
         if (normalized === null || md === lastEmitted || (emitted === 0 && md === normalized)) return
         emitted++
         lastEmitted = md
-        emit('update:modelValue', md)
+        emit('update:modelValue', md, props.notePath)
       })
     })
     .use(commonmark)
@@ -425,8 +429,6 @@ function insertMarkdown(markdown: string) {
   editor.ctx.get(editorViewCtx).focus()
 }
 
-defineExpose({ exec, setLink, insertImages, scrollToHeading, selectionText, insertMarkdown, openFind, closeFind })
-
 watch(
   () => props.modelValue,
   (md) => {
@@ -439,21 +441,28 @@ watch(
   },
 )
 
-onBeforeUnmount(() => {
-  unlistenMenu?.()
-  unlistenDrop?.()
-  // 编辑器把修改攒 200ms 再通知，销毁时没通知的那一段会被丢掉：这里先把当前内容取出来发出去
+/** 编辑器把修改攒 200ms 再通知：要立刻拿到最新内容时（换笔记、切走应用），把没通知的那一段现在就发出去 */
+function commit() {
   try {
     if (editor && normalized !== null) {
       const md = unescapeTags(editor.action((ctx) => ctx.get(serializerCtx)(ctx.get(editorViewCtx).state.doc)))
       if (md !== lastEmitted && !(emitted === 0 && md === normalized)) {
+        emitted++
         lastEmitted = md
-        emit('update:modelValue', md)
+        emit('update:modelValue', md, props.notePath)
       }
     }
   } catch {}
+}
+
+onBeforeUnmount(() => {
+  unlistenMenu?.()
+  unlistenDrop?.()
+  commit()
   editor?.destroy()
 })
+
+defineExpose({ exec, setLink, insertImages, scrollToHeading, selectionText, insertMarkdown, openFind, closeFind, commit })
 
 </script>
 
@@ -482,7 +491,7 @@ onBeforeUnmount(() => {
       ref="sourceRef"
       :model-value="modelValue"
       :note-path="notePath"
-      @update:model-value="emit('update:modelValue', $event)"
+      @update:model-value="emit('update:modelValue', $event, notePath)"
     />
   </div>
 </template>

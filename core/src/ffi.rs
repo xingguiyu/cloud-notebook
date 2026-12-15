@@ -131,6 +131,7 @@ mod tests {
 
     #[test]
     fn library_through_the_c_boundary() {
+        let _turn = index::TEST_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let base = std::env::temp_dir().join(format!("cn-ffi-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("库");

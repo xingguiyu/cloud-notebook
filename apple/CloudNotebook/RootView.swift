@@ -1,40 +1,106 @@
 import SwiftUI
 
-/// 整个界面：笔记列表 + 编辑。
-/// 宽的时候（折叠屏展开、iPad）用系统的 ArrangementView 把两块并排，开合和转屏时由系统负责过渡；
-/// 窄的时候（普通 iPhone、折叠屏合上）是一层一层往里走的导航。
+/// 整个界面。Mac 是三栏；iPhone / iPad 宽的时候（折叠屏展开）列表和编辑并排，
+/// 用系统的 ArrangementView，开合和转屏由系统负责过渡；窄的时候是一层一层往里走的导航。
 struct RootView: View {
     @Environment(Library.self) private var library
-    /// 正在看的笔记
+    @Environment(EditorHost.self) private var editor
+    /// 笔记库打开好了
+    let opened: Bool
     @State private var selection: String?
-    /// 正在看的文件夹，空串是全部笔记
-    @State private var folder = ""
+    @State private var scope: Scope = .all
 
     var body: some View {
-        GeometryReader { geo in
-            if geo.size.width >= 600 {
-                ArrangementView {
-                    NavigationStack {
-                        NoteListView(selection: $selection, folder: $folder, pushes: false)
-                    }
-                } secondary: {
-                    NavigationStack {
-                        if let selection {
-                            EditorScreen(path: selection)
-                        } else {
-                            ContentUnavailableView("没有打开的笔记", systemImage: "note.text", description: Text("从左边选一篇，或者新建一篇"))
-                        }
-                    }
-                }
-                .arrangementViewStyle(.split)
-            } else {
-                NavigationStack {
-                    NoteListView(selection: $selection, folder: $folder, pushes: true)
-                        .navigationDestination(item: $selection) { path in
-                            EditorScreen(path: path)
-                        }
+        layout
+            // 离开一篇还没起名的笔记：按标题给文件改名
+            .onChange(of: selection) { old, _ in
+                guard let old else { return }
+                Task {
+                    // 等编辑器把最后的改动交过来、写完盘
+                    try? await Task.sleep(for: .seconds(1))
+                    if selection != old { await library.tidyName(old) }
                 }
             }
+            #if DEBUG
+            .task(id: opened) { if opened { await SelfTest.run(library, editor) { selection = $0 } } }
+            #endif
+            .alert("出了点问题", isPresented: Binding(get: { library.problem != nil }, set: { if !$0 { library.problem = nil } })) {
+                Button("好") {}
+            } message: {
+                Text(library.problem ?? "")
+            }
+    }
+
+    @ViewBuilder
+    private var layout: some View {
+        #if os(macOS)
+        NavigationSplitView {
+            SidebarView(scope: $scope).navigationSplitViewColumnWidth(min: 170, ideal: 200)
+        } content: {
+            NoteListView(selection: $selection, scope: $scope, pushes: false).navigationSplitViewColumnWidth(min: 240, ideal: 300)
+        } detail: {
+            detail
+        }
+        #else
+        GeometryReader { geo in
+            if geo.size.width >= 600 {
+                if #available(iOS 27.1, *) {
+                    ArrangementView {
+                        NavigationStack { NoteListView(selection: $selection, scope: $scope, pushes: false) }
+                    } secondary: {
+                        NavigationStack { detail }
+                    }
+                    .arrangementViewStyle(.split)
+                } else {
+                    NavigationSplitView {
+                        NoteListView(selection: $selection, scope: $scope, pushes: false)
+                    } detail: {
+                        detail
+                    }
+                }
+            } else {
+                NavigationStack {
+                    NoteListView(selection: $selection, scope: $scope, pushes: true)
+                        .navigationDestination(item: $selection) { EditorScreen(path: $0) }
+                }
+            }
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if let selection, library.note(selection) != nil {
+            EditorScreen(path: selection)
+        } else {
+            ContentUnavailableView("没有打开的笔记", systemImage: "note.text", description: Text("从左边选一篇，或者新建一篇"))
+        }
+    }
+}
+
+/// Mac 的侧边栏
+struct SidebarView: View {
+    @Environment(Library.self) private var library
+    @Binding var scope: Scope
+
+    var body: some View {
+        List(selection: Binding(get: { scope }, set: { if let s = $0 { scope = s } })) {
+            Label("全部笔记", systemImage: "tray.full").badge(library.notes.count).tag(Scope.all)
+            if !library.folders.isEmpty {
+                Section("文件夹") {
+                    ForEach(library.folders, id: \.self) { f in
+                        Label(Scope.folder(f).title, systemImage: "folder")
+                            .padding(.leading, CGFloat(f.filter { $0 == "/" }.count) * 14)
+                            .tag(Scope.folder(f))
+                    }
+                }
+            }
+            if !library.tags.isEmpty {
+                Section("标签") {
+                    ForEach(library.tags, id: \.self) { Label($0, systemImage: "number").tag(Scope.tag($0)) }
+                }
+            }
+            Section { Label("回收站", systemImage: "trash").tag(Scope.trash) }
         }
     }
 }

@@ -22,7 +22,14 @@ export function post(kind: string, payload: Record<string, unknown> = {}) {
   ok ? p.resolve(value) : p.reject(value)
 }
 
-export function invoke<T>(cmd: string, args?: unknown): Promise<T> {
+const toBase64 = (bytes: Uint8Array) => {
+  let s = ''
+  // 一次塞太多参数会爆栈，分段拼
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(s)
+}
+
+export function invoke<T>(cmd: string, args?: unknown, options?: { headers?: Record<string, string> }): Promise<T> {
   // 语言由外壳决定，不用告诉原生
   if (cmd === 'set_language') return Promise.resolve(undefined as T)
   const b = bridge()
@@ -30,7 +37,9 @@ export function invoke<T>(cmd: string, args?: unknown): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const id = ++seq
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject })
-    b.postMessage({ kind: 'invoke', id, cmd, args: args ?? {} })
+    // 图片的字节没法直接递给原生，转成 base64；笔记路径和扩展名在请求头里
+    const body = args instanceof Uint8Array ? { base64: toBase64(args), ...options?.headers } : (args ?? {})
+    b.postMessage({ kind: 'invoke', id, cmd, args: body })
   })
 }
 
@@ -46,6 +55,13 @@ export async function listen(_event: string, _handler: (e: { payload: unknown })
 export async function openUrl(url: string) {
   post('open-url', { url })
 }
+
+/** 窗口归原生外壳管：网页里对窗口的操作（设主题、拖动、显示）都不用做 */
+export function getCurrentWindow() {
+  return { setTheme: async () => {}, startDragging: async () => {}, toggleMaximize: async () => {}, show: async () => {} }
+}
+
+export async function popupMenu() {}
 
 export function getCurrentWebview() {
   return { onDragDropEvent: async () => () => {} }

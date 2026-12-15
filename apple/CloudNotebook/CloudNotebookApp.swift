@@ -3,17 +3,43 @@ import SwiftUI
 @main
 struct CloudNotebookApp: App {
     @State private var library = Library()
+    @State private var editor = EditorHost()
     @Environment(\.scenePhase) private var scenePhase
+    @State private var leftAt: Date?
+    @State private var opened = false
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView(opened: opened)
                 .environment(library)
-                .task { await library.open() }
-                // 回到前台：别的设备可能改过笔记，重新看一遍
-                .onChange(of: scenePhase) { _, phase in
-                    if phase == .active { Task { await library.rescan() } }
+                .environment(editor)
+                .task {
+                    editor.library = library
+                    await library.open()
+                    opened = true
                 }
         }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active:
+                // 离开超过五分钟，加密笔记重新上锁
+                let long = leftAt.map { Date.now.timeIntervalSince($0) > 300 } ?? false
+                leftAt = nil
+                Task {
+                    if long { await editor.flushAndWait(); await library.lock() }
+                    // 别的设备可能改过笔记
+                    await library.rescan()
+                }
+            case .inactive:
+                // 切走之前把最后几个字存下来
+                editor.flush()
+            case .background:
+                leftAt = leftAt ?? .now
+            @unknown default: break
+            }
+        }
+        #if os(macOS)
+        .defaultSize(width: 1180, height: 760)
+        #endif
     }
 }

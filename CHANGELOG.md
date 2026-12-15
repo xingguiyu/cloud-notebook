@@ -13,6 +13,7 @@ Notable changes in each version. 中文：[CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.m
 - Touch devices get a glass look: round floating buttons and capsules, text scrolling under a blurred editor header, a floating sidebar drawer and panels.
 - iPhone: on a foldable held in landscape, where the system moves the status bar to the side, the editor's buttons stack below it in the same rail and the text uses the full height. Screen geometry (safe area, occluded regions, side of the vertical bar) is read from the system.
 - Touch: swipe a note left for Pin, Encrypt and Delete; press and hold, then drag, to reorder. Scrolling the list no longer starts a drag.
+- Fixed: typing and then opening another note within a fraction of a second could write the first note's text into the second one. Changes are now saved to the note they were typed in.
 - Fixed: a heading that starts with a space showed up as `&#x20;` in the note list.
 
 ## 0.8.3

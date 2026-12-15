@@ -11,6 +11,10 @@ use std::sync::{Mutex, OnceLock};
 
 static DB: OnceLock<Mutex<Connection>> = OnceLock::new();
 
+/// 索引库是全局的，换一个笔记库就清空：会读写它的测试要拿着这把锁，一个一个跑
+#[cfg(test)]
+pub(crate) static TEST_TURN: Mutex<()> = Mutex::new(());
+
 const SCHEMA: &str = "
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous = NORMAL;
@@ -408,6 +412,7 @@ mod tests {
 
     #[test]
     fn fts_follows_note_changes() {
+        let _turn = TEST_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch(SCHEMA).unwrap();
         DB.set(Mutex::new(c)).ok();

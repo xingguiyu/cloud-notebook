@@ -3,57 +3,131 @@ import SwiftUI
 struct NoteListView: View {
     @Environment(Library.self) private var library
     @Binding var selection: String?
-    @Binding var folder: String
-    /// 窄屏：点一篇是「进到下一层」；宽屏：点一篇是「在右边打开」
+    @Binding var scope: Scope
+    /// 窄屏：点一篇是「进到下一层」；宽屏：点一篇是「在旁边打开」
     let pushes: Bool
     @State private var query = ""
+    /// 正文里命中的笔记
+    @State private var hits: Set<String> = []
+    /// 要先输密码才能做的事
+    @State private var locking: LockRequest?
 
     private var shown: [Note] {
-        library.notes.filter { note in
-            (folder.isEmpty || note.folder == folder || note.folder.hasPrefix(folder + "/"))
-                && (query.isEmpty || note.title.localizedCaseInsensitiveContains(query) || note.excerpt.localizedCaseInsensitiveContains(query))
-        }
+        let all = library.list(scope)
+        let q = query.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? all : all.filter { $0.title.localizedCaseInsensitiveContains(q) || hits.contains($0.path) }
     }
 
     var body: some View {
-        List(selection: pushes ? nil : $selection) {
+        Group {
+            if scope == .trash { TrashList() } else { list }
+        }
+        .navigationTitle(scope.title)
+        .toolbar { items }
+        .sheet(item: $locking) { PasswordSheet(request: $0) }
+    }
+
+    private var list: some View {
+        List(selection: pushes ? .constant(nil) : $selection) {
             ForEach(shown) { note in
                 row(note)
                     .tag(note.path)
+                    .swipeActions(edge: .leading) {
+                        Button { library.togglePin(note.path) } label: { Label(note.pinned ? "取消置顶" : "置顶", systemImage: note.pinned ? "pin.slash" : "pin") }
+                            .tint(.orange)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) { remove(note) } label: { Label("删除", systemImage: "trash") }
+                        Button { toggleLock(note) } label: { Label(note.locked ? "取消加密" : "加密", systemImage: note.locked ? "lock.open" : "lock") }
+                            .tint(.indigo)
+                    }
+                    .contextMenu { menu(note) }
             }
         }
+        #if os(iOS)
         .listStyle(.plain)
+        .refreshable { await library.rescan() }
+        #endif
+        .searchable(text: $query, prompt: "搜索")
+        .task(id: query) {
+            let q = query.trimmingCharacters(in: .whitespaces)
+            if q.isEmpty { hits = []; return }
+            try? await Task.sleep(for: .milliseconds(150))
+            if !Task.isCancelled { hits = await library.find(q) }
+        }
         .overlay {
-            if library.loading {
+            if library.loading && library.notes.isEmpty {
                 ProgressView()
             } else if shown.isEmpty {
                 ContentUnavailableView(query.isEmpty ? "这里还没有笔记" : "没有找到", systemImage: query.isEmpty ? "note.text" : "magnifyingglass")
             }
         }
-        .navigationTitle(folder.isEmpty ? "全部笔记" : (folder as NSString).lastPathComponent)
-        .searchable(text: $query, prompt: "搜索")
-        .refreshable { await library.rescan() }
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Menu {
-                    Picker("文件夹", selection: $folder) {
-                        Label("全部笔记", systemImage: "tray.full").tag("")
-                        ForEach(library.folders, id: \.self) { f in
-                            Label(f, systemImage: "folder").tag(f)
+    }
+
+    @ToolbarContentBuilder
+    private var items: some ToolbarContent {
+        #if os(iOS)
+        ToolbarItem(placement: .topBarLeading) {
+            Menu {
+                Picker("分类", selection: $scope) {
+                    Label("全部笔记", systemImage: "tray.full").tag(Scope.all)
+                    ForEach(library.folders, id: \.self) { Label($0, systemImage: "folder").tag(Scope.folder($0)) }
+                }
+                if !library.tags.isEmpty {
+                    Menu {
+                        Picker("标签", selection: $scope) {
+                            ForEach(library.tags, id: \.self) { Text($0).tag(Scope.tag($0)) }
                         }
-                    }
-                } label: {
-                    Label("文件夹", systemImage: "line.3.horizontal")
+                    } label: { Label("标签", systemImage: "number") }
                 }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    if let path = library.create(in: folder) { selection = path }
-                } label: {
-                    Label("新建笔记", systemImage: "square.and.pencil")
-                }
+                Divider()
+                Button { scope = .trash } label: { Label("回收站", systemImage: "trash") }
+            } label: {
+                Label("分类", systemImage: "line.3.horizontal")
             }
         }
+        #endif
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                if scope == .trash { scope = .all }
+                selection = library.create(in: scope)
+            } label: {
+                Label("新建笔记", systemImage: "square.and.pencil")
+            }
+            .keyboardShortcut("n")
+            .disabled(library.root == nil)
+        }
+    }
+
+    @ViewBuilder
+    private func menu(_ note: Note) -> some View {
+        Button { library.togglePin(note.path) } label: { Label(note.pinned ? "取消置顶" : "置顶", systemImage: "pin") }
+        Menu {
+            if !note.folder.isEmpty { Button("笔记库根目录") { move(note, "") } }
+            ForEach(library.folders.filter { $0 != note.folder }, id: \.self) { f in Button(f) { move(note, f) } }
+        } label: { Label("移动到", systemImage: "folder") }
+        Button { toggleLock(note) } label: { Label(note.locked ? "取消加密" : "加密", systemImage: note.locked ? "lock.open" : "lock") }
+        Divider()
+        Button(role: .destructive) { remove(note) } label: { Label("移到回收站", systemImage: "trash") }
+    }
+
+    private func remove(_ note: Note) {
+        if selection == note.path { selection = nil }
+        Task { await library.trash(note.path) }
+    }
+
+    private func move(_ note: Note, _ folder: String) {
+        Task {
+            let to = await library.move(note.path, to: folder)
+            if selection == note.path { selection = to }
+        }
+    }
+
+    private func toggleLock(_ note: Note) {
+        let act: @MainActor () async -> Void = {
+            if note.locked { await library.decrypt(note.path) } else { await library.encrypt(note.path) }
+        }
+        if library.unlocked { Task { await act() } } else { locking = LockRequest(then: act) }
     }
 
     @ViewBuilder
@@ -62,24 +136,22 @@ struct NoteListView: View {
             HStack(spacing: 5) {
                 if note.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.orange) }
                 if note.locked { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.secondary) }
-                Text(note.title.isEmpty ? "未命名" : note.title)
-                    .font(.headline)
-                    .lineLimit(1)
+                Text(note.title).font(.headline).lineLimit(1)
             }
             if !note.excerpt.isEmpty {
-                Text(note.excerpt)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                Text(note.excerpt).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
             HStack(spacing: 6) {
-                Text(note.modified, format: .relative(presentation: .named))
-                ForEach(note.tags.prefix(3), id: \.self) { tag in
-                    Text("#" + tag)
+                if note.missing {
+                    Label("正在从 iCloud 下载", systemImage: "icloud.and.arrow.down")
+                } else {
+                    Text(note.modified, format: Calendar.current.isDateInToday(note.modified) ? .dateTime.hour().minute() : .dateTime.year().month().day())
+                    ForEach(note.tags.prefix(3), id: \.self) { Text("#" + $0) }
                 }
             }
+            .lineLimit(1)
             .font(.caption)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
         }
         .padding(.vertical, 4)
 
@@ -89,5 +161,39 @@ struct NoteListView: View {
         } else {
             content
         }
+    }
+}
+
+/// 回收站：放回去，或者彻底删掉
+struct TrashList: View {
+    @Environment(Library.self) private var library
+    @State private var items: [TrashItem] = []
+    @State private var loaded = false
+    @State private var deleting: TrashItem?
+
+    var body: some View {
+        List(items) { item in
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.name).font(.headline).lineLimit(1)
+                    Text("删除于 \(item.deleted.formatted(date: .abbreviated, time: .shortened))").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("恢复") { Task { await library.restore(item); await load() } }
+                    .buttonStyle(.bordered)
+            }
+            .swipeActions { Button(role: .destructive) { deleting = item } label: { Label("彻底删除", systemImage: "trash.slash") } }
+            .contextMenu { Button("彻底删除", role: .destructive) { deleting = item } }
+        }
+        .overlay { if loaded && items.isEmpty { ContentUnavailableView("回收站是空的", systemImage: "trash") } }
+        .task { await load() }
+        .confirmationDialog("彻底删除「\(deleting?.name ?? "")」？", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { item in
+            Button("彻底删除", role: .destructive) { Task { await library.deleteForever(item); await load() } }
+        } message: { _ in Text("删除后不能恢复。") }
+    }
+
+    private func load() async {
+        items = await library.trashed()
+        loaded = true
     }
 }

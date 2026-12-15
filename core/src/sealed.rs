@@ -233,6 +233,7 @@ mod tests {
 
     #[test]
     fn setup_unlock_seal_roundtrip() {
+        let _turn = crate::index::TEST_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let root = std::env::temp_dir().join(format!("cn-sealed-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();

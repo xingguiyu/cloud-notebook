@@ -14,3 +14,4 @@ apple/CloudNotebook/Editor
 
 # 共用核心的构建产物
 core/target
+apple/lib

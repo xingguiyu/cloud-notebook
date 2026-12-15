@@ -37,3 +37,8 @@ opt-level = 3
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 objc2-foundation = { version = "0.3", features = ["NSString", "NSError", "NSURL", "NSFileManager"] }
+
+[profile.release]
+# 默认会顺手去掉调试信息，而 macOS 27 拒绝加载被 strip 改过的过程宏动态库（mis-aligned LINKEDIT string pool）。
+# 静态库里多余的符号由 Xcode 最后链接时去掉，这里不用管
+strip = false
