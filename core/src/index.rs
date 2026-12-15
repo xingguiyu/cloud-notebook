@@ -8,7 +8,6 @@
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use std::sync::{Mutex, OnceLock};
-use tauri::{AppHandle, Manager};
 
 static DB: OnceLock<Mutex<Connection>> = OnceLock::new();
 
@@ -44,9 +43,9 @@ CREATE TABLE IF NOT EXISTS files (
 CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(path UNINDEXED, body, tokenize = 'trigram');
 ";
 
-pub fn init(app: &AppHandle) {
-    let Ok(dir) = app.path().app_data_dir() else { return };
-    let _ = std::fs::create_dir_all(&dir);
+/// `dir`：放索引库的目录（应用自己的数据目录，不在笔记库里）
+pub fn init(dir: &std::path::Path) {
+    let _ = std::fs::create_dir_all(dir);
     let path = dir.join("index.db");
     let open = |p: &std::path::Path| -> rusqlite::Result<Connection> {
         let c = Connection::open(p)?;
@@ -218,10 +217,8 @@ pub struct Snapshot {
 }
 
 /// 启动时调用：上次的目录树和全部笔记正文。没有缓存（第一次打开、换了笔记库）返回 None。
-#[tauri::command]
-pub async fn index_snapshot(app: AppHandle) -> Result<Option<Snapshot>, String> {
-    let root = crate::vault::root(&app)?.to_string_lossy().to_string();
-    Ok(with(|c| {
+pub fn snapshot(root: &str) -> Option<Snapshot> {
+    with(|c| {
         let cur: Option<String> = c
             .query_row("SELECT value FROM kv WHERE key = 'root'", [], |r| r.get(0))
             .ok();
@@ -247,7 +244,7 @@ pub async fn index_snapshot(app: AppHandle) -> Result<Option<Snapshot>, String> 
             notes,
         }))
     })
-    .flatten())
+    .flatten()
 }
 
 #[derive(Serialize, Debug)]
@@ -362,9 +359,8 @@ fn search(c: &Connection, query: &str) -> rusqlite::Result<Vec<Hit>> {
 }
 
 /// 全文搜索正文。标题和文件名的匹配由界面自己做（它手里有最新的内容）。
-#[tauri::command]
-pub async fn index_search(query: String) -> Result<Vec<Hit>, String> {
-    with(|c| search(c, &query)).ok_or_else(|| "索引库不可用".into())
+pub fn find(query: &str) -> Result<Vec<Hit>, String> {
+    with(|c| search(c, query)).ok_or_else(|| "索引库不可用".into())
 }
 
 #[cfg(test)]

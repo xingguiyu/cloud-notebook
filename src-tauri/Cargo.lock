@@ -142,6 +142,7 @@ dependencies = [
  "argon2",
  "base64 0.23.1",
  "block2",
+ "cn_core",
  "dirs",
  "futures-util",
  "hmac",
@@ -805,6 +806,27 @@ dependencies = [
  "der",
  "spki",
  "x509-cert",
+]
+
+[[package]]
+name = "cn_core"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm 0.10.3",
+ "argon2",
+ "base64 0.23.1",
+ "dirs",
+ "hmac",
+ "libc",
+ "log",
+ "objc2-foundation",
+ "rand 0.8.8",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "sys-locale",
+ "zeroize",
 ]
 
 [[package]]

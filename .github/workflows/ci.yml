@@ -32,7 +32,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: |
+            core
+            src-tauri
 
       - run: pnpm install --frozen-lockfile
 
@@ -44,6 +46,10 @@ jobs:
 
       - name: Type check and bundle the front end
         run: pnpm build
+
+      - name: Shared core tests
+        working-directory: core
+        run: cargo test
 
       - name: Rust tests
         working-directory: src-tauri

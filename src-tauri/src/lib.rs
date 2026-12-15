@@ -1,17 +1,17 @@
+// 共用核心里的模块：笔记库、索引、项目文档等，原生版也用同一份
+pub use cn_core::{docs, i18n};
+use cn_core::{icloud, index};
+
 mod ai;
 mod export;
 mod google;
-pub mod i18n;
 mod guide;
-mod icloud;
 mod imagehost;
 mod kdf;
-mod index;
 mod keysync;
 mod ocr;
 mod certinfo;
 mod cloud;
-pub mod docs;
 mod docs_cmd;
 pub mod mcp;
 mod pdf;
@@ -487,7 +487,9 @@ pub fn run() {
                 i18n::init(&dir);
             }
             keysync::init(app.handle());
-            index::init(app.handle());
+            if let Ok(dir) = app.path().app_data_dir() {
+                index::init(&dir);
+            }
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
@@ -536,8 +538,8 @@ pub fn run() {
             vault::vault_tree,
             vault::vault_read,
             vault::vault_read_many,
-            index::index_snapshot,
-            index::index_search,
+            vault::index_snapshot,
+            vault::index_search,
             ocr::ocr_image,
             certinfo::cert_inspect,
             cloud::cloud_local_only,
