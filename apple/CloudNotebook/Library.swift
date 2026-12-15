@@ -9,6 +9,7 @@ struct Note: Identifiable, Hashable {
     var excerpt: String
     var tags: [String]
     var modified: Date
+    var created: Date
     var pinned: Bool
     /// 加密笔记：磁盘上是密文
     var locked: Bool
@@ -26,6 +27,21 @@ struct TrashItem: Decodable, Identifiable {
     let is_dir: Bool
     var name: String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
     var deleted: Date { Date(timeIntervalSince1970: deleted_at / 1000) }
+}
+
+/// 列表的排序方式，和桌面版同样的几种
+enum Sort: String, CaseIterable, Identifiable {
+    case modified, oldest, created, title, manual
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .modified: "最近修改"
+        case .oldest: "最早修改"
+        case .created: "创建日期"
+        case .title: "标题"
+        case .manual: "手动（长按拖动）"
+        }
+    }
 }
 
 /// 列表里看哪些笔记
@@ -54,6 +70,7 @@ final class Library {
         let path: String
         let is_dir: Bool
         let modified: Double
+        let created: Double
         let children: [Entry]
     }
     private struct Snapshot: Decodable {
@@ -75,7 +92,14 @@ final class Library {
     /// 磁盘上的原文（加密笔记就是密文）
     private var contents: [String: String] = [:]
     private var diskModified: [String: Double] = [:]
+    /// 置顶的笔记，按置顶区里的先后
     private var pinned: [String] = []
+    /// 手动排序的先后。存在笔记库里，和桌面版共用
+    private var order: [String] = []
+    /// 排序方式各台设备各记各的
+    var sort = Sort(rawValue: UserDefaults.standard.string(forKey: "sort") ?? "") ?? .modified {
+        didSet { UserDefaults.standard.set(sort.rawValue, forKey: "sort"); arrange() }
+    }
     /// 有保存还没写完的笔记：重新扫描时以内存里的为准
     private var saving: [String: Int] = [:]
     private var scanning = false
@@ -188,20 +212,54 @@ final class Library {
             var modified = Date(timeIntervalSince1970: f.modified / 1000)
             // 正在保存的：内存里的修改时间更新
             if saving[f.path] != nil, let o = old[f.path] { modified = o.modified }
-            return Self.describe(f.path, contents[f.path], modified: modified, pinned: pins.contains(f.path))
+            let created = f.created > 0 ? Date(timeIntervalSince1970: f.created / 1000) : modified
+            return Self.describe(f.path, contents[f.path], modified: modified, created: created, pinned: pins.contains(f.path))
         }
         // 刚新建、还没落盘的笔记先留着
         let have = Set(next.map(\.path))
         next += notes.filter { saving[$0.path] != nil && !have.contains($0.path) }
         notes = next
-        sort()
+        arrange()
     }
 
-    private func sort() {
-        notes.sort { a, b in a.pinned != b.pinned ? a.pinned : a.modified > b.modified }
+    private func arrange() {
+        let pin = Dictionary(pinned.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let hand = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+        let sort = sort
+        notes.sort { a, b in
+            if a.pinned != b.pinned { return a.pinned }
+            if a.pinned { return (pin[a.path] ?? .max) < (pin[b.path] ?? .max) }
+            switch sort {
+            case .modified: return a.modified > b.modified
+            case .oldest: return a.modified < b.modified
+            case .created: return a.created > b.created
+            case .title: return a.title.localizedStandardCompare(b.title) == .orderedAscending
+            case .manual:
+                // 没排过的（新笔记）放最前，按修改时间
+                let (x, y) = (hand[a.path] ?? -1, hand[b.path] ?? -1)
+                return x == y ? a.modified > b.modified : x < y
+            }
+        }
     }
 
-    private static func describe(_ path: String, _ text: String?, modified: Date, pinned: Bool) -> Note {
+    /// 在列表里拖动了一篇。`list` 是当前显示的这些；置顶的和普通的各排各的，拖过界就停在自己那一区的边上
+    func reorder(_ list: [Note], from: IndexSet, to: Int) {
+        var next = list
+        next.move(fromOffsets: from, toOffset: to)
+        if from.contains(where: { list[$0].pinned }) {
+            let mine = next.filter(\.pinned).map(\.path)
+            pinned = mine + pinned.filter { !mine.contains($0) }
+            arrange()
+        } else {
+            let mine = next.filter { !$0.pinned }.map(\.path)
+            // 没显示在当前分类里的笔记，相对先后不变
+            order = mine + order.filter { !mine.contains($0) }
+            if sort != .manual { sort = .manual } else { arrange() }
+        }
+        Task { await savePins() }
+    }
+
+    private static func describe(_ path: String, _ text: String?, modified: Date, created: Date, pinned: Bool) -> Note {
         let file = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         let locked = text?.contains(NoteText.lockedMark) ?? false
         return Note(
@@ -209,7 +267,7 @@ final class Library {
             title: text.flatMap(NoteText.title) ?? file,
             excerpt: locked ? "" : text.map(NoteText.excerpt) ?? "",
             tags: locked ? [] : text.map(NoteText.tags) ?? [],
-            modified: modified, pinned: pinned, locked: locked, missing: text == nil
+            modified: modified, created: created, pinned: pinned, locked: locked, missing: text == nil
         )
     }
 
@@ -256,9 +314,10 @@ final class Library {
     private func write(_ path: String, _ make: @escaping () async throws -> String) {
         let pin = pinned.contains(path)
         func show(_ text: String) {
-            let n = Self.describe(path, text, modified: .now, pinned: pin)
-            if let i = notes.firstIndex(where: { $0.path == path }) { notes[i] = n } else { notes.append(n) }
-            sort()
+            let i = notes.firstIndex { $0.path == path }
+            let n = Self.describe(path, text, modified: .now, created: i.map { notes[$0].created } ?? .now, pinned: pin)
+            if let i { notes[i] = n } else { notes.append(n) }
+            arrange()
         }
         if let now = contents[path] { show(now) }
         saving[path, default: 0] += 1
@@ -318,7 +377,11 @@ final class Library {
         contents[to] = contents.removeValue(forKey: path)
         plain[to] = plain.removeValue(forKey: path)
         diskModified[path] = nil
-        if let i = pinned.firstIndex(of: path) { pinned[i] = to; await savePins() }
+        if pinned.contains(path) || order.contains(path) {
+            pinned = pinned.map { $0 == path ? to : $0 }
+            order = order.map { $0 == path ? to : $0 }
+            await savePins()
+        }
         await rescan()
         return to
     }
@@ -326,9 +389,9 @@ final class Library {
     // MARK: 置顶。记在笔记库的 meta.json 里，和桌面版共用，跟着同步
 
     func togglePin(_ path: String) {
-        if let i = pinned.firstIndex(of: path) { pinned.remove(at: i) } else { pinned.insert(path, at: 0) }
+        if let i = pinned.firstIndex(of: path) { pinned.remove(at: i) } else { pinned.append(path) }
         if let i = notes.firstIndex(where: { $0.path == path }) { notes[i].pinned.toggle() }
-        sort()
+        arrange()
         Task { await savePins() }
     }
 
@@ -338,11 +401,16 @@ final class Library {
     }
 
     private func loadPins() async {
-        if let meta = await readMeta() { pinned = meta["pinned"] as? [String] ?? [] }
+        // 自己的改动还没写完时不读，免得刚拖好的顺序又跳回去
+        guard savingMeta == 0, let meta = await readMeta(), savingMeta == 0 else { return }
+        pinned = meta["pinned"] as? [String] ?? []
+        order = meta["order"] as? [String] ?? []
     }
 
+    private var savingMeta = 0
     private func savePins() async {
-        let pins = pinned
+        savingMeta += 1
+        defer { savingMeta -= 1 }
         var meta = await readMeta()
         // 文件在但读不出来（没下载完、写坏了）：不能拿空的去覆盖，桌面版的排序等信息也在里面
         if meta == nil, let root, FileManager.default.fileExists(atPath: root.appendingPathComponent(Self.metaFile).path) {
@@ -350,7 +418,8 @@ final class Library {
             return
         }
         meta = meta ?? [:]
-        meta?["pinned"] = pins
+        meta?["pinned"] = pinned
+        meta?["order"] = order
         guard let data = try? JSONSerialization.data(withJSONObject: meta ?? [:], options: [.prettyPrinted, .sortedKeys]) else { return }
         do {
             try await Core.run("write", ["path": Self.metaFile, "content": String(decoding: data, as: UTF8.self)])

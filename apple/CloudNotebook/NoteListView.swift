@@ -43,6 +43,8 @@ struct NoteListView: View {
                     }
                     .contextMenu { menu(note) }
             }
+            // 长按一篇再拖：手动排序。搜索结果按相关程度排，不能拖
+            .onMove(perform: query.isEmpty ? { library.reorder(shown, from: $0, to: $1) } : nil)
         }
         #if os(iOS)
         .listStyle(.plain)
@@ -81,11 +83,14 @@ struct NoteListView: View {
                     } label: { Label("标签", systemImage: "number") }
                 }
                 Divider()
+                sortMenu
                 Button { scope = .trash } label: { Label("回收站", systemImage: "trash") }
             } label: {
                 Label("分类", systemImage: "line.3.horizontal")
             }
         }
+        #else
+        ToolbarItem { sortMenu }
         #endif
         ToolbarItem(placement: .primaryAction) {
             Button {
@@ -97,6 +102,14 @@ struct NoteListView: View {
             .keyboardShortcut("n")
             .disabled(library.root == nil)
         }
+    }
+
+    private var sortMenu: some View {
+        @Bindable var library = library
+        return Menu {
+            Picker("排序", selection: $library.sort) { ForEach(Sort.allCases) { Text($0.label).tag($0) } }
+                .pickerStyle(.inline)
+        } label: { Label("排序", systemImage: "arrow.up.arrow.down") }
     }
 
     @ViewBuilder

@@ -8,6 +8,8 @@ struct EditorScreen: View {
     @Environment(EditorHost.self) private var editor
     @Environment(\.scenePhase) private var scenePhase
     let path: String
+    /// 收起 / 展开旁边的列表；没有并排列表时是 nil
+    var listHidden: Binding<Bool>?
     @State private var source = false
     @State private var showInfo = false
     @State private var picked: PhotosPickerItem?
@@ -60,6 +62,15 @@ struct EditorScreen: View {
 
     @ToolbarContentBuilder
     private func items(_ text: String) -> some ToolbarContent {
+        #if os(iOS)
+        if let listHidden {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { withAnimation { listHidden.wrappedValue.toggle() } } label: {
+                    Label(listHidden.wrappedValue ? "显示列表" : "只看正文", systemImage: listHidden.wrappedValue ? "sidebar.left" : "arrow.up.left.and.arrow.down.right")
+                }
+            }
+        }
+        #endif
         ToolbarItemGroup(placement: .primaryAction) {
             ShareLink(item: NoteText.body(of: text)) { Label("分享", systemImage: "square.and.arrow.up") }
             Button { showInfo = true } label: { Label("信息", systemImage: "info.circle") }

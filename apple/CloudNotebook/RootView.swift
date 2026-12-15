@@ -9,6 +9,8 @@ struct RootView: View {
     let opened: Bool
     @State private var selection: String?
     @State private var scope: Scope = .all
+    /// 宽屏上把列表收起来，整块屏幕都给正文
+    @State private var listHidden = false
 
     var body: some View {
         layout
@@ -45,12 +47,26 @@ struct RootView: View {
         GeometryReader { geo in
             if geo.size.width >= 600 {
                 if #available(iOS 27.1, *) {
-                    ArrangementView {
-                        NavigationStack { NoteListView(selection: $selection, scope: $scope, pushes: false) }
-                    } secondary: {
+                    if listHidden, selection != nil {
                         NavigationStack { detail }
+                    } else if geo.size.width > geo.size.height {
+                        ArrangementView {
+                            NavigationStack { NoteListView(selection: $selection, scope: $scope, pushes: false) }
+                                .splitArrangementLayoutSize(minWidth: 250, idealWidth: 330, maxWidth: 360)
+                        } secondary: {
+                            NavigationStack { detail }
+                        }
+                        .arrangementViewStyle(.split)
+                    } else {
+                        // 展开后竖着拿：系统的分栏在这个比例下只会上下叠（限定左右分，它就把编辑区整个藏掉），
+                        // 所以自己左右排
+                        HStack(spacing: 0) {
+                            NavigationStack { NoteListView(selection: $selection, scope: $scope, pushes: false) }
+                                .frame(width: 270)
+                            Divider().ignoresSafeArea()
+                            NavigationStack { detail }
+                        }
                     }
-                    .arrangementViewStyle(.split)
                 } else {
                     NavigationSplitView {
                         NoteListView(selection: $selection, scope: $scope, pushes: false)
@@ -68,10 +84,18 @@ struct RootView: View {
         #endif
     }
 
+    /// 只有折叠屏那种并排布局要自己管收起列表，Mac 和 iPad 的三栏由系统管
+    private var hidesList: Bool {
+        #if os(iOS)
+        if #available(iOS 27.1, *) { return true }
+        #endif
+        return false
+    }
+
     @ViewBuilder
     private var detail: some View {
         if let selection, library.note(selection) != nil {
-            EditorScreen(path: selection)
+            EditorScreen(path: selection, listHidden: hidesList ? $listHidden : nil)
         } else {
             ContentUnavailableView("没有打开的笔记", systemImage: "note.text", description: Text("从左边选一篇，或者新建一篇"))
         }

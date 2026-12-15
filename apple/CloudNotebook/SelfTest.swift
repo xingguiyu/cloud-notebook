@@ -18,7 +18,7 @@ enum SelfTest {
             "工作/季度计划.md": "# 季度计划\n\n这一季要做完的三件事：**发布 iPhone 版**、整理使用指南、把同步做稳。\n\n## 时间表\n\n- [x] 第一周：适配折叠屏\n- [ ] 第二周：真机测试\n\n![图](assets/1.png)\n\n" + (1...12).map { "第 \($0) 段：好的设计让人不需要说明书。推还是拉，看一眼就应该知道。" }.joined(separator: "\n\n") + "\n\n#工作 #计划\n",
             "读书/设计心理学.md": "# 设计心理学\n\n好的设计让人不需要说明书。\n\n#读书\n",
             "随手记.md": "# &#x20;随手记\n\n买牛奶、取快递。\n",
-            ".cloudnotebook/meta.json": "{\"pinned\":[\"随手记.md\"],\"order\":[\"a\"]}",
+            ".cloudnotebook/meta.json": "{\"pinned\":[\"随手记.md\"],\"order\":[\"a\"],\"other\":1}",
         ]
         for (p, t) in files { try? t.write(to: dir.appendingPathComponent(p), atomically: true, encoding: .utf8) }
         #if os(iOS)
@@ -49,6 +49,20 @@ enum SelfTest {
         func check(_ name: String, _ ok: Bool, _ detail: String = "") { print(ok ? "ok   " : "FAIL ", name, ok ? "" : detail) }
         func disk(_ p: String) -> String { (try? String(contentsOf: root.appendingPathComponent(p), encoding: .utf8)) ?? "<没有文件>" }
         func js(_ code: String) async -> String { String(describing: (try? await editor.view.evaluateJavaScript(code)) ?? "nil") }
+
+        // 只看版面：`CN_SELFTEST=layout` 按手机现在的拿法截两张就结束
+        #if os(iOS)
+        if env["CN_SELFTEST"] == "layout" {
+            // 应用不能自己转 Duo 的屏幕：手机现在怎么拿着就截什么样
+            open(nil)
+            await wait(2)
+            shot("now-list")
+            open(library.notes.first { $0.title == "季度计划" }?.path)
+            await wait(3)
+            shot("now-editor")
+            return print("自测结束")
+        }
+        #endif
 
         guard let first = library.notes.first(where: { $0.title == "季度计划" })?.path else { return print("FAIL  测试库里没有「季度计划」") }
         await wait()
@@ -111,8 +125,18 @@ enum SelfTest {
 
         library.togglePin(first)
         await wait()
-        check("置顶写进 meta.json，别的设置还在", disk(".cloudnotebook/meta.json").contains("季度计划") && disk(".cloudnotebook/meta.json").contains("order"), disk(".cloudnotebook/meta.json"))
+        check("置顶写进 meta.json，别的设置还在", disk(".cloudnotebook/meta.json").contains("季度计划") && disk(".cloudnotebook/meta.json").contains("other"), disk(".cloudnotebook/meta.json"))
         check("置顶的排在前面", library.notes.prefix(2).contains { $0.path == first })
+        let free = library.notes.filter { !$0.pinned }
+        library.reorder(library.notes, from: [library.notes.count - 1], to: library.notes.count - free.count)
+        await wait()
+        await library.rescan()
+        check("拖动后按手动顺序排", library.sort == .manual && library.notes.filter { !$0.pinned }.map(\.path) == [free.last!.path] + free.dropLast().map(\.path), library.notes.map(\.path).joined(separator: ", "))
+        check("顺序写进 meta.json", disk(".cloudnotebook/meta.json").contains("\"order\""))
+        library.reorder(library.notes, from: [0], to: library.notes.count)
+        check("置顶的拖不出置顶区", library.notes.prefix(2).allSatisfy(\.pinned))
+        await wait()
+        library.sort = .modified
         check("搜得到正文", await library.find("外部改动").contains(other))
 
         do {
