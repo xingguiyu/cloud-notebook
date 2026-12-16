@@ -18,7 +18,7 @@ for f in files:
             if CJK.search(i['key']): need[i['key']] = os.path.basename(f)
 for f in glob.glob('core/src/*.rs'):
     s = open(f, encoding='utf-8').read().split('#[cfg(test)]\nmod tests')[0]
-    if os.path.basename(f) in ('docs.rs', 'i18n.rs'): continue
+    if os.path.basename(f) in ('docs.rs', 'i18n.rs', 'mcp.rs'): continue
     for m in re.findall(r'(?:Err\(|"err": |ok_or\(|map_err\(\|_\| |ok_or_else\(\|\| )"([^"{]+)"', s):
         if CJK.search(m): need[m] = os.path.basename(f)
 for f in glob.glob('apple/CloudNotebook/*.swift'):

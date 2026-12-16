@@ -2,6 +2,7 @@ import SwiftUI
 
 struct NoteListView: View {
     @Environment(Library.self) private var library
+    @Environment(EditorHost.self) private var editor
     @Binding var selection: String?
     @Binding var scope: Scope
     /// 窄屏：点一篇是「进到下一层」；宽屏：点一篇是「在旁边打开」
@@ -93,6 +94,14 @@ struct NoteListView: View {
             ForEach(library.folders.filter { $0 != note.folder }, id: \.self) { f in Button(f) { move(note, f) } }
         } label: { Label("移动到", systemImage: "folder") }
         Button { toggleLock(note) } label: { Label(note.locked ? "取消加密" : "加密", systemImage: note.locked ? "lock.open" : "lock") }
+        if !note.locked {
+            Menu {
+                ForEach(DocStatus.allCases) { s in
+                    Button { mark(note, s) } label: { if note.status == s { Label(s.label, systemImage: "checkmark") } else { Text(s.label) } }
+                }
+                if note.status != nil { Button("清除状态") { mark(note, nil) } }
+            } label: { Label("文档状态", systemImage: "doc.badge.gearshape") }
+        }
         Divider()
         Button(role: .destructive) { remove(note) } label: { Label("移到回收站", systemImage: "trash") }
     }
@@ -106,6 +115,14 @@ struct NoteListView: View {
         Task {
             let to = await library.move(note.path, to: folder)
             if selection == note.path { selection = to }
+        }
+    }
+
+    private func mark(_ note: Note, _ status: DocStatus?) {
+        Task {
+            // 正在编辑的先交稿，免得改状态时用的是旧内容
+            await editor.flushAndWait()
+            await library.mark(note.path, status)
         }
     }
 
@@ -133,6 +150,7 @@ struct NoteListView: View {
                     Label("正在从 iCloud 下载", systemImage: "icloud.and.arrow.down")
                 } else {
                     Text(note.modified, format: Calendar.current.isDateInToday(note.modified) ? .dateTime.hour().minute() : .dateTime.year().month().day())
+                    if let s = note.status { Text(s.label).foregroundStyle(s.color) }
                     ForEach(note.tags.prefix(3), id: \.self) { Text("#" + $0) }
                 }
             }

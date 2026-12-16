@@ -7,5 +7,6 @@ pub mod i18n;
 pub mod icloud;
 pub mod index;
 pub mod library;
+pub mod mcp;
 pub mod safe;
 pub mod sealed;

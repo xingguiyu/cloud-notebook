@@ -1,5 +1,12 @@
 // 共用核心里的模块：笔记库、索引、项目文档等，原生版也用同一份
-pub use cn_core::{docs, i18n};
+pub use cn_core::{docs, i18n, mcp};
+
+/// MCP 服务用的配置目录和笔记库，和界面里的是同一份
+pub fn mcp_context() -> Result<mcp::Ctx, String> {
+    let config = docs::config_dir()?;
+    let root = docs::vault_root(&config)?;
+    mcp::Ctx::new(config, root, env!("CARGO_PKG_VERSION"))
+}
 use cn_core::{icloud, index};
 
 mod ai;
@@ -13,7 +20,6 @@ mod ocr;
 mod certinfo;
 mod cloud;
 mod docs_cmd;
-pub mod mcp;
 mod pdf;
 mod safe;
 mod secrets;

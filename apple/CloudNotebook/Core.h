@@ -5,6 +5,7 @@
 char *cn_call(const char *method, const char *args);
 char *cn_save_image(const char *note, const char *ext, const uint8_t *bytes, size_t len);
 void cn_free(char *p);
+int cn_cli(const char *args, const char *data, const char *version);
 char *cn_safe_attach(const uint8_t *bytes, size_t len);
 uint8_t *cn_safe_file(const char *id, size_t *len);
 void cn_free_bytes(uint8_t *p, size_t len);

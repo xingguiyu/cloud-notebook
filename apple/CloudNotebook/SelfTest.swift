@@ -82,7 +82,11 @@ enum SelfTest {
         guard env["CN_ROOT"] != nil, env["CN_SELFTEST"] != nil, let root = library.root else { return }
         // 打一行就马上送出去，电脑那边要跟着它的进度截图
         setvbuf(stdout, nil, _IONBF, 0)
-        func wait(_ s: Double = 1.5) async { try? await Task.sleep(for: .seconds(s)) }
+        /// 先等一小会儿，再等保存都写完：机器忙的时候固定时长不够
+        func wait(_ s: Double = 1.5) async {
+            try? await Task.sleep(for: .seconds(s))
+            for _ in 0..<300 where library.writing { try? await Task.sleep(for: .milliseconds(100)) }
+        }
         func check(_ name: String, _ ok: Bool, _ detail: String = "") { print(ok ? "ok   " : "FAIL ", name, ok ? "" : detail) }
         func disk(_ p: String) -> String { (try? String(contentsOf: root.appendingPathComponent(p), encoding: .utf8)) ?? "<没有文件>" }
         func js(_ code: String) async -> String { String(describing: (try? await editor.view.evaluateJavaScript(code)) ?? "nil") }
@@ -225,11 +229,36 @@ enum SelfTest {
             check("取消加密", disk(other).contains("密文里的字"))
         } catch { check("加密流程", false, error.localizedDescription) }
 
+        do {
+            // 还没存完就移动：旧的位置不能又冒出一份来
+            await library.encrypt(other)
+            let m = await library.move(other, to: "工作")
+            await wait()
+            check("没存完就移动，只有一份", disk(other) == "<没有文件>" && disk(m).contains(NoteText.lockedMark), m)
+            await library.decrypt(m)
+            let home = await library.move(m, to: "读书")
+            await wait()
+            check("移回来也只有一份", home == other && disk(m) == "<没有文件>" && disk(other).contains("说明书"), home)
+        }
+
         await library.trash(other)
         let item = await library.trashed().first { $0.path == other }
         check("删除进回收站", item != nil && !library.notes.contains { $0.path == other })
         if let item { await library.restore(item) }
         check("从回收站恢复", library.notes.contains { $0.path == other })
+        do {
+            // 项目文档的状态
+            let p = "读书/设计心理学.md"
+            let was = disk(p)
+            await library.mark(p, .superseded)
+            await wait()
+            check("标记文档状态", disk(p).contains("status: superseded") && library.note(p)?.status == .superseded && library.note(p)?.title == "设计心理学")
+            await library.mark(p, .current)
+            await library.mark(p, nil)
+            await wait()
+            check("清除文档状态后正文不变", disk(p) == was && library.note(p)?.status == nil)
+        }
+
         do {
             // 历史版本
             let p = "随手记.md"
@@ -238,6 +267,7 @@ enum SelfTest {
             await wait()
             let v = await library.history(p)
             check("改动留下历史版本", v.count == 1, "\(v.count)")
+            guard !v.isEmpty else { print("自测结束"); return }
             let d = DiffView.compare("甲\n乙\n丙", "甲\n丁\n丙")
             check("逐行对比", d.map(\.text) == ["甲", "乙", "丁", "丙"] && d[1].kind == .removed && d[2].kind == .added, "\(d)")
             let moved = await library.move(p, to: "读书")

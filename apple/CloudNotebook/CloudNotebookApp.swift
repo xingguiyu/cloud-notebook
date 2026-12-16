@@ -1,6 +1,15 @@
 import SwiftUI
 
 @main
+enum Main {
+    static func main() {
+        #if os(macOS)
+        if CommandLineTool.run() { return }
+        #endif
+        CloudNotebookApp.main()
+    }
+}
+
 struct CloudNotebookApp: App {
     @State private var library = Library()
     @State private var editor = EditorHost()
@@ -51,7 +60,13 @@ struct CloudNotebookApp: App {
         #endif
 
         #if os(macOS)
-        Settings { SettingsView().environment(library).environment(safe).environment(settings) }
+        Settings {
+            TabView {
+                Tab("通用", systemImage: "gearshape") { SettingsView() }
+                Tab("项目文档", systemImage: "doc.on.doc") { DocsSettings() }
+            }
+            .environment(library).environment(safe).environment(settings)
+        }
         #endif
     }
 }

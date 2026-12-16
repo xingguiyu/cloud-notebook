@@ -284,3 +284,30 @@
 "没选的那份会存进历史版本，不会丢。" = "The version you don’t choose is saved in Version History.";
 "以后再说" = "Later";
 "没能换成另一份，两份都还在" = "Couldn’t switch to the other version. Both are still there.";
+
+/* 项目文档 */
+"通用" = "General";
+"项目文档" = "Project Documents";
+"文档状态" = "Document Status";
+"清除状态" = "Clear Status";
+"当前有效" = "Current";
+"草稿" = "Draft";
+"已被取代" = "Superseded";
+"已归档" = "Archived";
+"让 AI 编程工具把文档存进来" = "Let AI Coding Tools Save Documents Here";
+"用 Claude Code、Cursor 这类工具写代码时，计划、方案、设计文档会散落在各个仓库里。接入后，AI 可以把它们存进笔记库里对应项目的文件夹，并标明哪一份是当前有效的、哪一份已经被取代。仓库里的原文件不会被移动或删除。" = "When you code with tools like Claude Code or Cursor, plans, proposals and design documents end up scattered across repositories. Once connected, the AI can save them to the matching project folder in your library and mark which one is current and which has been superseded. The original files in the repository are never moved or deleted.";
+"AI 只能读写已绑定项目的文档文件夹，读不到其他笔记，也碰不到证件夹里的密钥和证件。" = "The AI can only read and write the document folders of linked projects. It cannot read your other notes or reach the keys and IDs in the vault.";
+"在终端里运行一次。" = "Run this once in Terminal.";
+"Cursor 等其他工具" = "Cursor and Other Tools";
+"把这段加进它的 MCP 配置文件。" = "Add this to the tool’s MCP configuration file.";
+"允许 AI 写入（保存文档、改状态、导入）" = "Allow AI to write (save documents, change status, import)";
+"项目配置文件（projects.json）损坏，现在只能读取。" = "The project configuration file (projects.json) is damaged. Documents are read-only for now.";
+"关掉后 AI 只能读取项目文档。" = "When off, the AI can only read project documents.";
+"解除" = "Unlink";
+"把文件夹绑定到本地项目…" = "Link a Folder to a Local Project…";
+"已绑定的项目" = "Linked Projects";
+"AI 第一次在某个仓库里保存文档时，会自动在「项目文档」下新建同名文件夹并绑定。" = "The first time the AI saves a document from a repository, a folder with the same name is created under “Project Docs” and linked.";
+"复制" = "Copy";
+"选这个项目在电脑上的目录" = "Choose this project’s folder on your Mac";
+"绑定" = "Link";
+"目录不存在" = "That folder doesn’t exist";

@@ -17,6 +17,8 @@ struct Note: Identifiable, Hashable {
     var missing: Bool
     /// 两台设备同时改过，系统留下了不止一个版本，等用户选
     var conflicted = false
+    /// 项目文档的状态；普通笔记没有
+    var status: DocStatus?
 
     var id: String { path }
     var folder: String { (path as NSString).deletingLastPathComponent }
@@ -121,9 +123,7 @@ final class Library {
     func open() async {
         guard root == nil else { return }
         let found = await Task.detached { Library.locate() }.value
-        // 索引库放在应用自己的目录里。Mac 上「应用支持」是所有应用共用的，要再分一层
-        let data = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(found.test ? "CloudNotebook-test" : Bundle.main.bundleIdentifier ?? "CloudNotebook")
+        let data = Self.dataFolder(test: found.test)
         do {
             try await Core.run("open", ["root": found.url.path, "data": data.path])
         } catch {
@@ -142,6 +142,12 @@ final class Library {
         await refreshLock()
         await rescan()
         if found.icloud { watchICloud() }
+    }
+
+    /// 应用自己的数据：索引库、项目绑定。Mac 上「应用支持」是所有应用共用的，要再分一层
+    nonisolated static func dataFolder(test: Bool) -> URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(test ? "CloudNotebook-test" : Bundle.main.bundleIdentifier ?? "CloudNotebook")
     }
 
     nonisolated private static func locate() -> (url: URL, icloud: Bool, test: Bool) {
@@ -277,7 +283,8 @@ final class Library {
             title: text.flatMap(NoteText.title) ?? file,
             excerpt: locked ? "" : text.map(NoteText.excerpt) ?? "",
             tags: locked ? [] : text.map(NoteText.tags) ?? [],
-            modified: modified, created: created, pinned: pinned, locked: locked, missing: text == nil
+            modified: modified, created: created, pinned: pinned, locked: locked, missing: text == nil,
+            status: locked ? nil : text.flatMap(NoteText.status)
         )
     }
 
@@ -318,6 +325,14 @@ final class Library {
             contents[path] = markdown
             write(path) { markdown }
         }
+    }
+
+    /// 还有没写完的保存
+    var writing: Bool { !saving.isEmpty }
+
+    /// 等这一篇存完。移动、删除前都要等：否则后台那次保存会按旧路径再写出一个文件
+    private func settled(_ path: String) async {
+        while saving[path] != nil { try? await Task.sleep(for: .milliseconds(30)) }
     }
 
     /// 列表立刻更新，文件在后台写
@@ -374,6 +389,7 @@ final class Library {
 
     @discardableResult
     func move(_ path: String, to folder: String, name: String? = nil) async -> String {
+        await settled(path)
         let base = name ?? ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         let dir = folder.isEmpty ? "" : folder + "/"
         var to = "\(dir)\(base).md"
@@ -441,6 +457,7 @@ final class Library {
     // MARK: 回收站
 
     func trash(_ path: String) async {
+        await settled(path)
         do {
             try await Core.run("trash", ["path": path])
             contents[path] = nil
@@ -477,7 +494,7 @@ final class Library {
     /// 恢复到某个版本。现在的内容会先存成一个历史版本，所以恢复错了还能再恢复回来
     func restoreVersion(_ path: String, _ id: String) async {
         do {
-            while saving[path] != nil { try await Task.sleep(for: .milliseconds(50)) }
+            await settled(path)
             let text: String = try await Core.call("history_restore", ["path": path, "id": id])
             contents[path] = text
             await rescan()
@@ -545,6 +562,19 @@ final class Library {
         return out
     }
 
+    /// 改文档状态；nil 是不再当项目文档
+    func mark(_ path: String, _ status: DocStatus?) async {
+        guard let now = contents[path], !now.contains(NoteText.lockedMark) else { return }
+        do {
+            var args: [String: Any] = ["content": now]
+            if let status { args["status"] = status.rawValue }
+            let next: String = try await Core.call("docs_mark", args)
+            // 等结果的这会儿又打了字：以新的为准，不拿旧文覆盖
+            guard contents[path] == now else { return await mark(path, status) }
+            if next != now { save(path, markdown: next) }
+        } catch { problem = error.localizedDescription }
+    }
+
     enum Verdict { case keepCurrent, use(Rival), keepBoth }
 
     /// 用户选好了。没选中的那份也不直接丢：普通笔记存进历史版本，加密笔记另存成一篇
@@ -571,7 +601,7 @@ final class Library {
                 try await shelve(current)
                 for o in others where o.id != r.id { try await shelve(o.text) }
                 save(path, markdown: r.text)
-                while saving[path] != nil { try await Task.sleep(for: .milliseconds(50)) }
+                await settled(path)
                 // 选中的这份也要确认真的写进文件了，系统那边才能放手
                 let disk: String = try await Core.call("read", ["path": path])
                 let wrote: String = locked ? try await Core.call("unseal", ["envelope": disk]) : disk

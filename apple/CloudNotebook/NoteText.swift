@@ -10,6 +10,15 @@ enum NoteText {
         return String(text[end.upperBound...])
     }
 
+    /// 头部里的文档状态
+    static func status(of text: String) -> DocStatus? {
+        guard text.hasPrefix("---\n"), let end = text.range(of: "\n---\n") else { return nil }
+        for line in text[..<end.lowerBound].split(separator: "\n") where line.hasPrefix("status:") {
+            return DocStatus(rawValue: line.dropFirst(7).trimmingCharacters(in: CharacterSet(charactersIn: " \"'")))
+        }
+        return nil
+    }
+
     static func title(of text: String) -> String? {
         for line in body(of: text).split(separator: "\n") where line.hasPrefix("# ") {
             let t = plain(String(line.dropFirst(2)))

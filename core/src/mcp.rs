@@ -20,11 +20,14 @@ Saving a document with the same title (or importing the same source file) again 
 When a new document replaces an older one, pass the older one's path in `supersedes`. \
 Files in the repository are copied, never moved or deleted.";
 
-struct Ctx {
-    config: PathBuf,
-    root: PathBuf,
+pub struct Ctx {
+    /// 放 `projects.json` 的目录
+    pub config: PathBuf,
+    pub root: PathBuf,
     /// 服务启动时所在的目录，也就是 AI 工具当前打开的项目
-    cwd: PathBuf,
+    pub cwd: PathBuf,
+    /// 应用的版本号，报给对方
+    pub version: String,
 }
 
 fn tools() -> Value {
@@ -212,7 +215,7 @@ fn handle(ctx: &Ctx, req: &Value) -> Option<Value> {
         "initialize" => ok(json!({
             "protocolVersion": req["params"]["protocolVersion"].as_str().filter(|v| VERSIONS.contains(v)).unwrap_or(VERSIONS[0]),
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "cloud-notebook", "version": env!("CARGO_PKG_VERSION")},
+            "serverInfo": {"name": "cloud-notebook", "version": ctx.version},
             "instructions": INSTRUCTIONS
         })),
         "ping" => ok(json!({})),
@@ -231,17 +234,18 @@ fn handle(ctx: &Ctx, req: &Value) -> Option<Value> {
     }
 }
 
-fn context() -> Result<Ctx, String> {
-    let config = docs::config_dir()?;
-    let root = docs::vault_root(&config)?;
-    Ok(Ctx { config, root, cwd: std::env::current_dir().map_err(|e| e.to_string())? })
+impl Ctx {
+    pub fn new(config: PathBuf, root: PathBuf, version: &str) -> Result<Ctx, String> {
+        Ok(Ctx { config, root, cwd: std::env::current_dir().map_err(|e| e.to_string())?, version: version.into() })
+    }
 }
 
 /// 命令行入口。返回 `true` 表示参数已经处理完，不用再启动图形界面。
-pub fn cli(args: &[String]) -> bool {
+/// 配置和笔记库在哪由各个应用自己说，只有真的要用时才去找。
+pub fn cli(args: &[String], context: impl FnOnce() -> Result<Ctx, String>) -> bool {
     match args.first().map(String::as_str) {
         Some("mcp") => {
-            if let Err(e) = serve() {
+            if let Err(e) = context().and_then(|c| serve(&c)) {
                 eprintln!("cloud-notebook mcp: {e}");
                 std::process::exit(1);
             }
@@ -264,8 +268,7 @@ pub fn cli(args: &[String]) -> bool {
     }
 }
 
-fn serve() -> Result<(), String> {
-    let ctx = context()?;
+fn serve(ctx: &Ctx) -> Result<(), String> {
     let mut input = std::io::stdin().lock();
     let mut out = std::io::stdout().lock();
     let mut buf = Vec::new();
@@ -289,7 +292,7 @@ fn serve() -> Result<(), String> {
             continue;
         }
         let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(req) => handle(&ctx, &req),
+            Ok(req) => handle(ctx, &req),
             Err(_) => Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Parse error"}})),
         };
         if let Some(r) = reply {
@@ -312,7 +315,7 @@ mod tests {
         fs::create_dir_all(base.join("cfg")).unwrap();
         fs::create_dir_all(base.join("vault/日记")).unwrap();
         fs::write(base.join("vault/日记/secret.md"), "# 私人日记\n").unwrap();
-        (Ctx { config: base.join("cfg"), root: base.join("vault"), cwd: repo.clone() }, repo)
+        (Ctx { config: base.join("cfg"), root: base.join("vault"), cwd: repo.clone(), version: "1.2.3".into() }, repo)
     }
 
     fn rpc(ctx: &Ctx, method: &str, params: Value) -> Value {
@@ -337,6 +340,7 @@ mod tests {
         assert_eq!(handle(&c, &json!([{"jsonrpc": "2.0", "id": 1, "method": "ping"}])).unwrap()["error"]["code"], -32600);
         assert!(handle(&c, &json!({"jsonrpc": "2.0", "id": 7, "result": {}})).is_none(), "a response from the client is ignored");
         assert!(init["result"]["capabilities"]["tools"].is_object());
+        assert_eq!(init["result"]["serverInfo"]["version"], "1.2.3");
         assert!(handle(&c, &json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none(), "notifications get no reply");
         let list = rpc(&c, "tools/list", json!({}));
         let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
@@ -366,7 +370,7 @@ mod tests {
         fs::create_dir_all(repo.join("docs")).unwrap();
         assert!(!tool_call(&c, "scan_repo", json!({"dir": repo.join("docs")})).1);
         // 服务本身就是在笔记库里启动的：一样拒绝
-        let inside = Ctx { config: c.config.clone(), root: c.root.clone(), cwd: c.root.join("日记") };
+        let inside = Ctx { config: c.config.clone(), root: c.root.clone(), cwd: c.root.join("日记"), version: String::new() };
         assert!(tool_call(&inside, "scan_repo", json!({})).1);
     }
 
