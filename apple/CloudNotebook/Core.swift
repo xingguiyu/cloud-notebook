@@ -10,7 +10,7 @@ enum Core {
     /// 会改动文件的操作排成一队，先点的先做：连着两次保存不能后到先得
     private static let writes = DispatchQueue(label: "core.writes", qos: .userInitiated)
     private static let reads = DispatchQueue(label: "core.reads", qos: .userInitiated, attributes: .concurrent)
-    private static let readOnly: Set<String> = ["snapshot", "tree", "read", "read_many", "find", "trash_list", "history_list", "history_read", "lock_status", "download"]
+    private static let readOnly: Set<String> = ["snapshot", "tree", "read", "read_many", "find", "trash_list", "history_list", "history_read", "lock_status", "download", "safe_status"]
 
     private struct Answer<T: Decodable>: Decodable {
         let ok: T?
@@ -46,6 +46,32 @@ enum Core {
                     let p = data.withUnsafeBytes { cn_save_image(note, ext, $0.bindMemory(to: UInt8.self).baseAddress, data.count) }
                     guard let rel: String = try decode(p) else { throw CoreError("图片没存下来") }
                     return rel
+                })
+            }
+        }
+    }
+
+    /// 加密保存证件夹的附件，返回附件 id
+    static func safeAttach(_ data: Data) async throws -> String {
+        try await withCheckedThrowingContinuation { done in
+            writes.async {
+                done.resume(with: Result {
+                    guard let id: String = try decode(data.withUnsafeBytes({ cn_safe_attach($0.bindMemory(to: UInt8.self).baseAddress, data.count) })) else { throw CoreError("附件没存下来") }
+                    return id
+                })
+            }
+        }
+    }
+
+    /// 解密证件夹的附件
+    static func safeFile(_ id: String) async throws -> Data {
+        try await withCheckedThrowingContinuation { done in
+            reads.async {
+                done.resume(with: Result {
+                    var n = 0
+                    guard let p = cn_safe_file(id, &n) else { throw CoreError("附件还没同步过来，或已被删除") }
+                    defer { cn_free_bytes(p, n) }
+                    return Data(bytes: p, count: n)
                 })
             }
         }

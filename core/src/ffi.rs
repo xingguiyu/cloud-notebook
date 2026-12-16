@@ -4,7 +4,7 @@
 //! 图片这种大块字节单独走 `cn_save_image`，不塞进 JSON。
 //! 所有函数都会读写磁盘（iCloud 上的文件还可能要等下载），不要在主线程上调。
 
-use crate::{docs, icloud, index, library, sealed};
+use crate::{docs, icloud, index, library, safe, sealed};
 use serde_json::{Value, json};
 use std::ffi::{CStr, CString, c_char};
 use std::path::{Path, PathBuf};
@@ -61,6 +61,22 @@ fn dispatch(method: &str, a: &Value) -> Result<Value, String> {
         "lock_lock" => to(sealed::lock()),
         "seal" => to(sealed::seal(text(a, "markdown")?)?),
         "unseal" => to(sealed::unseal(text(a, "envelope")?)?),
+        "safe_status" => to(safe::status(&r)?),
+        "safe_setup" => to(safe::setup(&r, text(a, "password")?, a["hint"].as_str().unwrap_or_default())?),
+        "safe_unlock" => to(safe::unlock(&r, text(a, "password")?)?),
+        "safe_recover" => to(safe::recover(&r, text(a, "recovery")?, text(a, "password")?, a["hint"].as_str().unwrap_or_default())?),
+        "safe_change_password" => to(safe::change_password(&r, text(a, "old")?, text(a, "password")?, a["hint"].as_str().unwrap_or_default())?),
+        "safe_new_recovery" => to(safe::new_recovery(&r)?),
+        "safe_lock" => to(safe::lock()),
+        "safe_export_key" => to(safe::export_key()?.as_str()),
+        "safe_unlock_with_key" => to(safe::unlock_with_key(&r, text(a, "key")?)?),
+        "safe_list" => to(safe::list(&r)?),
+        "safe_save" => to(safe::save(&r, a["item"].clone())?),
+        "safe_delete" => {
+            let files: Vec<String> = serde_json::from_value(a["files"].clone()).unwrap_or_default();
+            to(safe::delete(&r, text(a, "id")?, &files)?)
+        }
+        "safe_remove_file" => to(safe::remove_file(&r, text(a, "id")?)?),
         _ => Err(format!("没有这个方法：{method}")),
     }
 }
@@ -106,8 +122,42 @@ pub unsafe extern "C" fn cn_save_image(note: *const c_char, ext: *const c_char, 
     answer(move || to(library::save_image(&root()?, &note?, &ext?, data)?))
 }
 
+/// 加密保存证件夹的附件，返回附件 id
 /// # Safety
-/// `p` 必须是上面两个函数返回的指针，且只能还一次
+/// `bytes` 指向至少 `len` 个字节。返回值用 `cn_free` 释放。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cn_safe_attach(bytes: *const u8, len: usize) -> *mut c_char {
+    let data: &[u8] = if bytes.is_null() { &[] } else { unsafe { std::slice::from_raw_parts(bytes, len) } };
+    answer(move || to(safe::attach(&root()?, data)?))
+}
+
+/// 解密证件夹的附件。成功时返回字节、长度写进 `len`，用 `cn_free_bytes` 释放；失败返回空指针
+/// # Safety
+/// `id` 是有效的 C 字符串，`len` 可写。
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cn_safe_file(id: *const c_char, len: *mut usize) -> *mut u8 {
+    let id = unsafe { string(id) };
+    let got = std::panic::catch_unwind(move || safe::read_file(&root()?, &id?)).unwrap_or_else(|_| Err(String::new()));
+    let Ok(data) = got else { return std::ptr::null_mut() };
+    let boxed: Box<[u8]> = data.as_slice().into();
+    unsafe { *len = boxed.len() };
+    Box::into_raw(boxed) as *mut u8
+}
+
+/// 先把内容清零再释放：里面是解密后的证件照、合同
+/// # Safety
+/// `p`、`len` 必须是 `cn_safe_file` 给出的那一对，且只能还一次
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn cn_free_bytes(p: *mut u8, len: usize) {
+    if !p.is_null() {
+        use zeroize::Zeroize;
+        let mut b = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(p, len)) };
+        b.zeroize();
+    }
+}
+
+/// # Safety
+/// `p` 必须是上面返回字符串的函数返回的指针，且只能还一次
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn cn_free(p: *mut c_char) {
     if !p.is_null() {

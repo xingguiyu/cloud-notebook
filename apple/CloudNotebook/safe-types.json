@@ -1,0 +1,1361 @@
+{
+ "groups": [
+  {
+   "id": "personal",
+   "label": "个人证件"
+  },
+  {
+   "id": "finance",
+   "label": "银行与金融"
+  },
+  {
+   "id": "login",
+   "label": "账号与密钥"
+  },
+  {
+   "id": "company",
+   "label": "公司证照"
+  },
+  {
+   "id": "project",
+   "label": "项目文件"
+  },
+  {
+   "id": "other",
+   "label": "其它"
+  }
+ ],
+ "types": [
+  {
+   "id": "idcard",
+   "label": "身份证",
+   "group": "personal",
+   "fields": [
+    {
+     "key": "name",
+     "label": "姓名"
+    },
+    {
+     "key": "number",
+     "label": "公民身份号码",
+     "kind": "code"
+    },
+    {
+     "key": "gender",
+     "label": "性别"
+    },
+    {
+     "key": "ethnicity",
+     "label": "民族"
+    },
+    {
+     "key": "birth",
+     "label": "出生日期",
+     "kind": "date"
+    },
+    {
+     "key": "address",
+     "label": "住址",
+     "kind": "multiline"
+    },
+    {
+     "key": "authority",
+     "label": "签发机关"
+    },
+    {
+     "key": "issued",
+     "label": "签发日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    }
+   ],
+   "photos": [
+    "人像面",
+    "国徽面"
+   ],
+   "expiry": "expires",
+   "subtitle": "number"
+  },
+  {
+   "id": "passport",
+   "label": "护照",
+   "group": "personal",
+   "fields": [
+    {
+     "key": "name",
+     "label": "姓名"
+    },
+    {
+     "key": "nameEn",
+     "label": "英文姓名"
+    },
+    {
+     "key": "number",
+     "label": "护照号码",
+     "kind": "code"
+    },
+    {
+     "key": "nationality",
+     "label": "国籍"
+    },
+    {
+     "key": "birth",
+     "label": "出生日期",
+     "kind": "date"
+    },
+    {
+     "key": "birthPlace",
+     "label": "出生地点"
+    },
+    {
+     "key": "issuePlace",
+     "label": "签发地点"
+    },
+    {
+     "key": "authority",
+     "label": "签发机关"
+    },
+    {
+     "key": "issued",
+     "label": "签发日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    }
+   ],
+   "photos": [
+    "资料页",
+    "签名页"
+   ],
+   "expiry": "expires",
+   "subtitle": "number"
+  },
+  {
+   "id": "travel",
+   "label": "港澳台通行证",
+   "group": "personal",
+   "fields": [
+    {
+     "key": "name",
+     "label": "姓名"
+    },
+    {
+     "key": "number",
+     "label": "证件号码",
+     "kind": "code"
+    },
+    {
+     "key": "authority",
+     "label": "签发机关"
+    },
+    {
+     "key": "issued",
+     "label": "签发日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    },
+    {
+     "key": "endorsement",
+     "label": "签注",
+     "kind": "multiline"
+    }
+   ],
+   "photos": [
+    "正面",
+    "背面"
+   ],
+   "expiry": "expires",
+   "subtitle": "number"
+  },
+  {
+   "id": "workpermit",
+   "label": "工作准证 / 工作许可",
+   "group": "personal",
+   "fields": [
+    {
+     "key": "name",
+     "label": "姓名"
+    },
+    {
+     "key": "kind",
+     "label": "准证类型",
+     "placeholder": "如 EP / S Pass / 外国人工作许可证"
+    },
+    {
+     "key": "number",
+     "label": "证件号码",
+     "kind": "code",
+     "placeholder": "如 FIN、许可证号"
+    },
+    {
+     "key": "employer",
+     "label": "雇主 / 工作单位"
+    },
+    {
+     "key": "position",
+     "label": "职位"
+    },
+    {
+     "key": "country",
+     "label": "签发国家 / 地区"
+    },
+    {
+     "key": "authority",
+     "label": "签发机关"
+    },
+    {
+     "key": "issued",
+     "label": "签发日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    }
+   ],
+   "photos": [
+    "正面",
+    "背面"
+   ],
+   "expiry": "expires",
+   "subtitle": "kind"
+  },
+  {
+   "id": "visa",
+   "label": "签证 / 居留许可",
+   "group": "personal",
+   "fields": [
+    {
+     "key": "name",
+     "label": "姓名"
+    },
+    {
+     "key": "country",
+     "label": "国家 / 地区"
+    },
+    {
+     "key": "kind",
+     "label": "签证类型",
+     "placeholder": "如 商务 B1/B2、申根 C、居留许可"
+    },
+    {
+     "key": "number",
+     "label": "签证号码",
+     "kind": "code"
+    },
+    {
+     "key": "passport",
+     "label": "对应护照号",
+     "kind": "code"
+    },
+    {
+     "key": "entries",
+     "label": "入境次数",
+     "placeholder": "单次 / 多次"
+    },
+    {
+     "key": "stay",
+     "label": "每次停留",
+     "placeholder": "如 90 天"
+    },
+    {
+     "key": "issued",
+     "label": "签发日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    }
+   ],
+   "photos": [
+    "签证页"
+   ],
+   "expiry": "expires",
+   "subtitle": "country"
+  },
+  {
+   "id": "driver",
+   "label": "驾驶证",
+   "group": "personal",
+   "fields": [
+    {
+     "key": "name",
+     "label": "姓名"
+    },
+    {
+     "key": "number",
+     "label": "证号",
+     "kind": "code"
+    },
+    {
+     "key": "file",
+     "label": "档案编号",
+     "kind": "code"
+    },
+    {
+     "key": "class",
+     "label": "准驾车型"
+    },
+    {
+     "key": "first",
+     "label": "初次领证日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    }
+   ],
+   "photos": [
+    "主页",
+    "副页"
+   ],
+   "expiry": "expires",
+   "subtitle": "class"
+  },
+  {
+   "id": "vehicle",
+   "label": "行驶证",
+   "group": "personal",
+   "fields": [
+    {
+     "key": "plate",
+     "label": "号牌号码",
+     "kind": "code"
+    },
+    {
+     "key": "owner",
+     "label": "所有人"
+    },
+    {
+     "key": "model",
+     "label": "品牌型号"
+    },
+    {
+     "key": "vin",
+     "label": "车辆识别代号",
+     "kind": "code"
+    },
+    {
+     "key": "engine",
+     "label": "发动机号码",
+     "kind": "code"
+    },
+    {
+     "key": "registered",
+     "label": "注册日期",
+     "kind": "date"
+    },
+    {
+     "key": "inspection",
+     "label": "检验有效期至",
+     "kind": "month"
+    }
+   ],
+   "photos": [
+    "主页",
+    "副页"
+   ],
+   "expiry": "inspection",
+   "subtitle": "plate"
+  },
+  {
+   "id": "degree",
+   "label": "学历学位证书",
+   "group": "personal",
+   "fields": [
+    {
+     "key": "name",
+     "label": "姓名"
+    },
+    {
+     "key": "kind",
+     "label": "证书类型",
+     "placeholder": "毕业证 / 学士学位 / 硕士学位…"
+    },
+    {
+     "key": "number",
+     "label": "证书编号",
+     "kind": "code"
+    },
+    {
+     "key": "school",
+     "label": "学校"
+    },
+    {
+     "key": "major",
+     "label": "专业"
+    },
+    {
+     "key": "date",
+     "label": "授予日期",
+     "kind": "date"
+    },
+    {
+     "key": "verify",
+     "label": "学信网验证码",
+     "kind": "code"
+    }
+   ],
+   "photos": [
+    "证书"
+   ],
+   "subtitle": "school"
+  },
+  {
+   "id": "birth",
+   "label": "出生医学证明",
+   "group": "personal",
+   "fields": [
+    {
+     "key": "name",
+     "label": "姓名"
+    },
+    {
+     "key": "number",
+     "label": "证明编号",
+     "kind": "code"
+    },
+    {
+     "key": "birth",
+     "label": "出生日期",
+     "kind": "date"
+    },
+    {
+     "key": "place",
+     "label": "出生地点"
+    },
+    {
+     "key": "parents",
+     "label": "父母"
+    }
+   ],
+   "photos": [
+    "证明"
+   ],
+   "subtitle": "birth"
+  },
+  {
+   "id": "household",
+   "label": "户口簿",
+   "group": "personal",
+   "fields": [
+    {
+     "key": "head",
+     "label": "户主"
+    },
+    {
+     "key": "kind",
+     "label": "户别",
+     "placeholder": "家庭户 / 集体户"
+    },
+    {
+     "key": "number",
+     "label": "户号",
+     "kind": "code"
+    },
+    {
+     "key": "address",
+     "label": "住址",
+     "kind": "multiline"
+    },
+    {
+     "key": "authority",
+     "label": "签发机关"
+    }
+   ],
+   "photos": [
+    "首页",
+    "户主页",
+    "本人页"
+   ],
+   "subtitle": "head"
+  },
+  {
+   "id": "social",
+   "label": "社保卡 / 医保卡",
+   "group": "personal",
+   "fields": [
+    {
+     "key": "name",
+     "label": "姓名"
+    },
+    {
+     "key": "number",
+     "label": "卡号",
+     "kind": "code"
+    },
+    {
+     "key": "bank",
+     "label": "金融账户所属银行"
+    },
+    {
+     "key": "pin",
+     "label": "密码",
+     "kind": "secret"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    }
+   ],
+   "photos": [
+    "正面",
+    "背面"
+   ],
+   "expiry": "expires",
+   "subtitle": "number"
+  },
+  {
+   "id": "cert",
+   "label": "其它证件",
+   "group": "personal",
+   "fields": [
+    {
+     "key": "name",
+     "label": "姓名"
+    },
+    {
+     "key": "number",
+     "label": "证件号码",
+     "kind": "code"
+    },
+    {
+     "key": "authority",
+     "label": "签发机关"
+    },
+    {
+     "key": "issued",
+     "label": "签发日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    }
+   ],
+   "photos": [
+    "正面",
+    "背面"
+   ],
+   "expiry": "expires",
+   "subtitle": "number"
+  },
+  {
+   "id": "bankcard",
+   "label": "银行卡",
+   "group": "finance",
+   "fields": [
+    {
+     "key": "bank",
+     "label": "发卡行"
+    },
+    {
+     "key": "holder",
+     "label": "持卡人"
+    },
+    {
+     "key": "number",
+     "label": "卡号",
+     "kind": "code"
+    },
+    {
+     "key": "kind",
+     "label": "卡类型",
+     "placeholder": "借记卡 / 信用卡"
+    },
+    {
+     "key": "expires",
+     "label": "有效期",
+     "kind": "month"
+    },
+    {
+     "key": "cvv",
+     "label": "安全码（CVV）",
+     "kind": "secret"
+    },
+    {
+     "key": "pin",
+     "label": "取款 / 支付密码",
+     "kind": "secret"
+    },
+    {
+     "key": "branch",
+     "label": "开户网点"
+    },
+    {
+     "key": "phone",
+     "label": "预留手机号"
+    }
+   ],
+   "photos": [
+    "正面",
+    "背面"
+   ],
+   "expiry": "expires",
+   "subtitle": "number"
+  },
+  {
+   "id": "bankaccount",
+   "label": "银行账户（对公）",
+   "group": "finance",
+   "fields": [
+    {
+     "key": "company",
+     "label": "户名"
+    },
+    {
+     "key": "number",
+     "label": "账号",
+     "kind": "code"
+    },
+    {
+     "key": "bank",
+     "label": "开户行"
+    },
+    {
+     "key": "swift",
+     "label": "SWIFT / 联行号",
+     "kind": "code"
+    },
+    {
+     "key": "ukey",
+     "label": "U 盾 / 网银密码",
+     "kind": "secret"
+    }
+   ],
+   "photos": [
+    "开户许可证"
+   ],
+   "subtitle": "bank"
+  },
+  {
+   "id": "insurance",
+   "label": "保险单",
+   "group": "finance",
+   "fields": [
+    {
+     "key": "company",
+     "label": "保险公司"
+    },
+    {
+     "key": "number",
+     "label": "保单号",
+     "kind": "code"
+    },
+    {
+     "key": "insured",
+     "label": "被保险人"
+    },
+    {
+     "key": "product",
+     "label": "险种"
+    },
+    {
+     "key": "amount",
+     "label": "保额"
+    },
+    {
+     "key": "start",
+     "label": "生效日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    },
+    {
+     "key": "phone",
+     "label": "客服电话"
+    }
+   ],
+   "expiry": "expires",
+   "subtitle": "company"
+  },
+  {
+   "id": "login",
+   "label": "网站登录",
+   "group": "login",
+   "fields": [
+    {
+     "key": "url",
+     "label": "网址",
+     "kind": "url"
+    },
+    {
+     "key": "username",
+     "label": "用户名 / 邮箱"
+    },
+    {
+     "key": "password",
+     "label": "密码",
+     "kind": "secret"
+    },
+    {
+     "key": "totp",
+     "label": "两步验证密钥",
+     "kind": "totp",
+     "placeholder": "网站给的 TOTP 密钥（Base32）"
+    }
+   ],
+   "subtitle": "username"
+  },
+  {
+   "id": "apikey",
+   "label": "接口 API Key",
+   "group": "login",
+   "fields": [
+    {
+     "key": "service",
+     "label": "服务",
+     "placeholder": "如 高德地图、Stripe、阿里云短信、SendGrid"
+    },
+    {
+     "key": "env",
+     "label": "环境",
+     "placeholder": "生产 / 测试 / 沙箱"
+    },
+    {
+     "key": "appId",
+     "label": "App ID / 应用",
+     "kind": "code"
+    },
+    {
+     "key": "key",
+     "label": "Key / ID",
+     "kind": "secret"
+    },
+    {
+     "key": "secret",
+     "label": "Secret",
+     "kind": "secret"
+    },
+    {
+     "key": "endpoint",
+     "label": "接口地址",
+     "kind": "url"
+    },
+    {
+     "key": "url",
+     "label": "控制台地址",
+     "kind": "url"
+    },
+    {
+     "key": "docs",
+     "label": "接口文档",
+     "kind": "url"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    },
+    {
+     "key": "usage",
+     "label": "用途 / 说明",
+     "kind": "multiline",
+     "placeholder": "这个文件是干什么用的、在哪里配置"
+    }
+   ],
+   "expiry": "expires",
+   "subtitle": "service"
+  },
+  {
+   "id": "server",
+   "label": "服务器",
+   "group": "login",
+   "fields": [
+    {
+     "key": "host",
+     "label": "主机",
+     "kind": "code"
+    },
+    {
+     "key": "port",
+     "label": "端口",
+     "kind": "number"
+    },
+    {
+     "key": "username",
+     "label": "用户名"
+    },
+    {
+     "key": "password",
+     "label": "密码",
+     "kind": "secret"
+    },
+    {
+     "key": "privateKey",
+     "label": "私钥",
+     "kind": "secret"
+    },
+    {
+     "key": "panel",
+     "label": "面板地址",
+     "kind": "url"
+    }
+   ],
+   "subtitle": "host"
+  },
+  {
+   "id": "wifi",
+   "label": "Wi-Fi",
+   "group": "login",
+   "fields": [
+    {
+     "key": "ssid",
+     "label": "网络名称"
+    },
+    {
+     "key": "password",
+     "label": "密码",
+     "kind": "secret"
+    },
+    {
+     "key": "security",
+     "label": "加密方式",
+     "placeholder": "WPA2 / WPA3"
+    }
+   ],
+   "subtitle": "ssid"
+  },
+  {
+   "id": "license",
+   "label": "软件授权",
+   "group": "login",
+   "fields": [
+    {
+     "key": "product",
+     "label": "软件"
+    },
+    {
+     "key": "key",
+     "label": "授权码",
+     "kind": "secret"
+    },
+    {
+     "key": "email",
+     "label": "注册邮箱"
+    },
+    {
+     "key": "order",
+     "label": "订单号",
+     "kind": "code"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    }
+   ],
+   "expiry": "expires",
+   "subtitle": "product"
+  },
+  {
+   "id": "bizlicense",
+   "label": "营业执照",
+   "group": "company",
+   "fields": [
+    {
+     "key": "company",
+     "label": "名称"
+    },
+    {
+     "key": "uscc",
+     "label": "统一社会信用代码",
+     "kind": "code"
+    },
+    {
+     "key": "kind",
+     "label": "类型"
+    },
+    {
+     "key": "legal",
+     "label": "法定代表人"
+    },
+    {
+     "key": "capital",
+     "label": "注册资本"
+    },
+    {
+     "key": "founded",
+     "label": "成立日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "营业期限至",
+     "kind": "date",
+     "placeholder": "长期可留空"
+    },
+    {
+     "key": "address",
+     "label": "住所",
+     "kind": "multiline"
+    },
+    {
+     "key": "scope",
+     "label": "经营范围",
+     "kind": "multiline"
+    }
+   ],
+   "photos": [
+    "正本",
+    "副本"
+   ],
+   "expiry": "expires",
+   "subtitle": "uscc"
+  },
+  {
+   "id": "qualification",
+   "label": "资质证照",
+   "group": "company",
+   "fields": [
+    {
+     "key": "kind",
+     "label": "证照名称",
+     "placeholder": "如 ICP 许可证、软件著作权、商标注册证"
+    },
+    {
+     "key": "number",
+     "label": "编号",
+     "kind": "code"
+    },
+    {
+     "key": "holder",
+     "label": "持有人"
+    },
+    {
+     "key": "authority",
+     "label": "签发机关"
+    },
+    {
+     "key": "issued",
+     "label": "签发日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    }
+   ],
+   "photos": [
+    "证书"
+   ],
+   "expiry": "expires",
+   "subtitle": "kind"
+  },
+  {
+   "id": "contract",
+   "label": "合同",
+   "group": "project",
+   "fields": [
+    {
+     "key": "number",
+     "label": "合同编号",
+     "kind": "code"
+    },
+    {
+     "key": "party",
+     "label": "对方"
+    },
+    {
+     "key": "amount",
+     "label": "金额"
+    },
+    {
+     "key": "signed",
+     "label": "签订日期",
+     "kind": "date"
+    },
+    {
+     "key": "start",
+     "label": "开始日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "到期日期",
+     "kind": "date"
+    },
+    {
+     "key": "contact",
+     "label": "对方联系人"
+    }
+   ],
+   "expiry": "expires",
+   "subtitle": "party"
+  },
+  {
+   "id": "document",
+   "label": "文件",
+   "group": "project",
+   "fields": [
+    {
+     "key": "kind",
+     "label": "文件类型",
+     "placeholder": "如 章程、需求文档、证明"
+    },
+    {
+     "key": "number",
+     "label": "文号 / 版本",
+     "kind": "code"
+    },
+    {
+     "key": "date",
+     "label": "日期",
+     "kind": "date"
+    },
+    {
+     "key": "usage",
+     "label": "用途 / 说明",
+     "kind": "multiline",
+     "placeholder": "这个文件是干什么用的、在哪里配置"
+    }
+   ],
+   "subtitle": "kind"
+  },
+  {
+   "id": "certfile",
+   "label": "证书",
+   "group": "project",
+   "fields": [
+    {
+     "key": "kind",
+     "label": "证书类型",
+     "placeholder": "如 Apple 发布证书、SSL 证书"
+    },
+    {
+     "key": "subject",
+     "label": "使用者"
+    },
+    {
+     "key": "issuer",
+     "label": "颁发者"
+    },
+    {
+     "key": "team",
+     "label": "Team ID",
+     "kind": "code"
+    },
+    {
+     "key": "serial",
+     "label": "序列号",
+     "kind": "code"
+    },
+    {
+     "key": "password",
+     "label": "证书密码",
+     "kind": "secret",
+     "placeholder": "p12 导出时设的密码"
+    },
+    {
+     "key": "issued",
+     "label": "签发日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date"
+    },
+    {
+     "key": "usage",
+     "label": "用途 / 说明",
+     "kind": "multiline",
+     "placeholder": "这个文件是干什么用的、在哪里配置"
+    }
+   ],
+   "expiry": "expires",
+   "subtitle": "kind"
+  },
+  {
+   "id": "llmkey",
+   "label": "大模型 Key",
+   "group": "project",
+   "fields": [
+    {
+     "key": "provider",
+     "label": "服务商",
+     "placeholder": "OpenAI / Anthropic / Gemini / DeepSeek / 中转站…"
+    },
+    {
+     "key": "key",
+     "label": "API Key",
+     "kind": "secret"
+    },
+    {
+     "key": "baseUrl",
+     "label": "接口地址 (Base URL)",
+     "kind": "url"
+    },
+    {
+     "key": "model",
+     "label": "常用模型",
+     "placeholder": "如 claude-opus-5-5、gpt-5"
+    },
+    {
+     "key": "org",
+     "label": "组织 / 项目 ID",
+     "kind": "code"
+    },
+    {
+     "key": "account",
+     "label": "登录账号"
+    },
+    {
+     "key": "url",
+     "label": "控制台地址",
+     "kind": "url"
+    },
+    {
+     "key": "quota",
+     "label": "额度 / 限额",
+     "placeholder": "如 每月 $50、余额用完为止"
+    },
+    {
+     "key": "issued",
+     "label": "创建日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    },
+    {
+     "key": "usage",
+     "label": "用途 / 说明",
+     "kind": "multiline",
+     "placeholder": "这个文件是干什么用的、在哪里配置"
+    }
+   ],
+   "expiry": "expires",
+   "subtitle": "provider"
+  },
+  {
+   "id": "keyfile",
+   "label": "密钥文件",
+   "group": "project",
+   "fields": [
+    {
+     "key": "kind",
+     "label": "密钥类型",
+     "placeholder": "如 APNs 密钥 (.p8)、SSH 私钥、服务账号"
+    },
+    {
+     "key": "keyId",
+     "label": "Key ID",
+     "kind": "code"
+    },
+    {
+     "key": "team",
+     "label": "Team ID / 账号",
+     "kind": "code"
+    },
+    {
+     "key": "service",
+     "label": "服务 / 平台"
+    },
+    {
+     "key": "password",
+     "label": "密钥口令",
+     "kind": "secret"
+    },
+    {
+     "key": "issued",
+     "label": "创建日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date",
+     "placeholder": "长期有效可留空"
+    },
+    {
+     "key": "usage",
+     "label": "用途 / 说明",
+     "kind": "multiline",
+     "placeholder": "这个文件是干什么用的、在哪里配置"
+    }
+   ],
+   "expiry": "expires",
+   "subtitle": "kind"
+  },
+  {
+   "id": "profile",
+   "label": "描述文件",
+   "group": "project",
+   "fields": [
+    {
+     "key": "name",
+     "label": "名称"
+    },
+    {
+     "key": "kind",
+     "label": "类型",
+     "placeholder": "开发 / Ad Hoc / App Store / 企业"
+    },
+    {
+     "key": "appId",
+     "label": "App ID / Bundle ID",
+     "kind": "code"
+    },
+    {
+     "key": "team",
+     "label": "团队"
+    },
+    {
+     "key": "uuid",
+     "label": "UUID",
+     "kind": "code"
+    },
+    {
+     "key": "issued",
+     "label": "创建日期",
+     "kind": "date"
+    },
+    {
+     "key": "expires",
+     "label": "有效期至",
+     "kind": "date"
+    },
+    {
+     "key": "usage",
+     "label": "用途 / 说明",
+     "kind": "multiline",
+     "placeholder": "这个文件是干什么用的、在哪里配置"
+    }
+   ],
+   "expiry": "expires",
+   "subtitle": "appId"
+  },
+  {
+   "id": "invoice",
+   "label": "发票",
+   "group": "project",
+   "fields": [
+    {
+     "key": "number",
+     "label": "发票号码",
+     "kind": "code"
+    },
+    {
+     "key": "date",
+     "label": "开票日期",
+     "kind": "date"
+    },
+    {
+     "key": "amount",
+     "label": "价税合计"
+    },
+    {
+     "key": "seller",
+     "label": "销售方"
+    },
+    {
+     "key": "buyer",
+     "label": "购买方"
+    },
+    {
+     "key": "content",
+     "label": "项目内容"
+    },
+    {
+     "key": "status",
+     "label": "状态",
+     "placeholder": "如 已报销、待报销"
+    }
+   ],
+   "subtitle": "amount"
+  },
+  {
+   "id": "project",
+   "label": "项目",
+   "group": "project",
+   "fields": [
+    {
+     "key": "client",
+     "label": "客户 / 公司"
+    },
+    {
+     "key": "status",
+     "label": "状态",
+     "placeholder": "进行中 / 暂停 / 已结束"
+    },
+    {
+     "key": "url",
+     "label": "网址",
+     "kind": "url"
+    },
+    {
+     "key": "repo",
+     "label": "代码仓库",
+     "kind": "url"
+    },
+    {
+     "key": "console",
+     "label": "控制台 / 后台",
+     "kind": "url"
+    },
+    {
+     "key": "start",
+     "label": "开始日期",
+     "kind": "date"
+    }
+   ],
+   "subtitle": "client"
+  },
+  {
+   "id": "note",
+   "label": "安全笔记",
+   "group": "other",
+   "fields": [
+    {
+     "key": "content",
+     "label": "内容",
+     "kind": "multiline"
+    }
+   ]
+  },
+  {
+   "id": "custom",
+   "label": "自定义",
+   "group": "other",
+   "fields": []
+  }
+ ]
+}

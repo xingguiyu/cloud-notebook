@@ -30,6 +30,34 @@ enum SelfTest {
         return dir
     }
 
+    /// 往空的证件夹里放几个假条目
+    static func fill(_ safe: Safe) async throws {
+        _ = try await safe.setup("correct horse", hint: "")
+        await safe.refresh()
+        let soon = Calendar.current.date(byAdding: .day, value: 30, to: .now)!.formatted(.iso8601.year().month().day())
+        var id = SafeItem(type: "idcard")
+        for (k, v) in ["name": "张三", "number": "110101199001011234", "gender": "男", "ethnicity": "汉", "birth": "1990-01-01", "address": "测试市测试区测试路 1 号", "expires": soon] { id[k] = v }
+        id.title = "张三的身份证"
+        #if os(iOS)
+        let card = UIGraphicsImageRenderer(size: CGSize(width: 640, height: 404)).jpegData(withCompressionQuality: 0.8) { c in UIColor.systemTeal.setFill(); c.fill(CGRect(x: 0, y: 0, width: 640, height: 404)) }
+        #else
+        let card = Data("不是真的图片".utf8)
+        #endif
+        id.files = [try await safe.attach(card, name: "正面.jpg", mime: "image/jpeg", slot: "人像面")]
+        try await safe.save(id)
+        var bank = SafeItem(type: "bankcard")
+        (bank["bank"], bank["number"]) = ("招商银行", "6225 0000 0000 4321")
+        bank.title = bank.autoTitle
+        try await safe.save(bank)
+        var pass = SafeItem(type: "passport")
+        (pass["name"], pass["number"], pass["expires"]) = ("张三", "E00000000", "2020-01-01")
+        pass.title = "旧护照"
+        try await safe.save(pass)
+        // 带一个这一版不认识的字段，模拟更新的桌面版写的条目
+        let login = #"{"id":"t-login","type":"login","title":"示例网站","category":"","fields":{"url":"example.com","username":"me@example.com","password":"p@ss","totp":"GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"},"extra":[],"files":[],"notes":"","future":"留着"}"#
+        try await safe.save(JSONDecoder().decode(SafeItem.self, from: Data(login.utf8)))
+    }
+
     /// 把应用自己的窗口截成图，存在临时目录，从电脑上取回来看
     static func shot(_ name: String) {
         #if os(iOS)
@@ -40,7 +68,7 @@ enum SelfTest {
         #endif
     }
 
-    static func run(_ library: Library, _ editor: EditorHost, open: @escaping (String?) -> Void) async {
+    static func run(_ library: Library, _ editor: EditorHost, _ safe: Safe, open: @escaping (String?) -> Void, safe show: @escaping (String?) -> Void) async {
         let env = ProcessInfo.processInfo.environment
         guard env["CN_ROOT"] != nil, env["CN_SELFTEST"] != nil, let root = library.root else { return }
         // 打一行就马上送出去，电脑那边要跟着它的进度截图
@@ -60,6 +88,16 @@ enum SelfTest {
             open(library.notes.first { $0.title == "季度计划" }?.path)
             await wait(3)
             shot("now-editor")
+            open(nil)
+            show(nil)
+            await wait(2)
+            shot("now-gate")
+            try? await fill(safe)
+            await wait(2)
+            shot("now-safe")
+            show(safe.items.first { $0.type == "idcard" }?.id)
+            await wait(2)
+            shot("now-item")
             return print("自测结束")
         }
         #endif
@@ -170,6 +208,34 @@ enum SelfTest {
         check("删除进回收站", item != nil && !library.notes.contains { $0.path == other })
         if let item { await library.restore(item) }
         check("从回收站恢复", library.notes.contains { $0.path == other })
+        do {
+            await safe.refresh()
+            check("新笔记库里证件夹是没设置的", safe.phase == .setup)
+            try await fill(safe)
+            let id = safe.items.first { $0.type == "idcard" }!
+            check("条目存好、自动起名", safe.items.count == 4 && safe.items.contains { $0.title == "招商银行 •••• 4321" }, safe.items.map(\.title).joined(separator: ", "))
+            check("过期和快到期", id.expiry == .soon && safe.items.first { $0.type == "passport" }?.expiry == .expired)
+            let dir = root.appendingPathComponent(".cloudnotebook/safe/items")
+            let raw = (try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
+            check("磁盘上没有明文", !raw.contains("张三") && !raw.contains("110101") && raw.contains("data"))
+            check("附件解得开", try await Core.safeFile(id.files[0].id).count == id.files[0].size)
+            let login = safe.items.first { $0.type == "login" }!
+            check("不认识的字段不丢", (login.any as? [String: Any])?["future"] as? String == "留着", "\(login.any)")
+            check("验证码算法（RFC 6238）", TOTP.code("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", at: Date(timeIntervalSince1970: 59))?.code == "287082")
+            show(id.id)
+            await wait()
+            shot("safe")
+            await safe.lock()
+            check("上锁后内存里清空", safe.items.isEmpty && safe.phase == .locked)
+            check("上锁后附件解不开", (try? await Core.safeFile(id.files[0].id)) == nil)
+            check("错的主密码打不开", (try? await safe.unlock("wrong password")) == nil)
+            try await safe.unlock("correct horse")
+            check("重新解锁", safe.items.count == 4)
+            await safe.delete(login)
+            await safe.refresh()
+            check("删除条目", safe.items.count == 3)
+            check("证件夹没有报错", safe.problem == nil, safe.problem ?? "")
+        } catch { check("证件夹流程", false, error.localizedDescription) }
         check("没有报错", library.problem == nil, library.problem ?? "")
         open(first)
         await wait(3)

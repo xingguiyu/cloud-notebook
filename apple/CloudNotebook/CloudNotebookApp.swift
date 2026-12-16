@@ -4,6 +4,7 @@ import SwiftUI
 struct CloudNotebookApp: App {
     @State private var library = Library()
     @State private var editor = EditorHost()
+    @State private var safe = Safe()
     @Environment(\.scenePhase) private var scenePhase
     @State private var leftAt: Date?
     @State private var opened = false
@@ -13,8 +14,10 @@ struct CloudNotebookApp: App {
             RootView(opened: opened)
                 .environment(library)
                 .environment(editor)
+                .environment(safe)
                 .task {
                     editor.library = library
+                    library.changed = { if safe.phase == .open { Task { await safe.refresh() } } }
                     await library.open()
                     opened = true
                 }
@@ -22,11 +25,11 @@ struct CloudNotebookApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
-                // 离开超过五分钟，加密笔记重新上锁
+                // 离开超过五分钟，加密笔记和证件夹重新上锁
                 let long = leftAt.map { Date.now.timeIntervalSince($0) > 300 } ?? false
                 leftAt = nil
                 Task {
-                    if long { await editor.flushAndWait(); await library.lock() }
+                    if long { await safe.lock(); await editor.flushAndWait(); await library.lock() }
                     // 别的设备可能改过笔记
                     await library.rescan()
                 }

@@ -5,9 +5,12 @@ import SwiftUI
 struct RootView: View {
     @Environment(Library.self) private var library
     @Environment(EditorHost.self) private var editor
+    @Environment(Safe.self) private var safe
     /// 笔记库打开好了
     let opened: Bool
     @State private var selection: String?
+    /// 证件夹里正在看的条目
+    @State private var safeSelection: String?
     @State private var scope: Scope = .all
     /// 宽屏上把列表收起来，整块屏幕都给正文
     @State private var listHidden = false
@@ -24,7 +27,7 @@ struct RootView: View {
                 }
             }
             #if DEBUG
-            .task(id: opened) { if opened { await SelfTest.run(library, editor) { selection = $0 } } }
+            .task(id: opened) { if opened { await SelfTest.run(library, editor, safe) { selection = $0 } safe: { scope = .safe; safeSelection = $0 } } }
             #endif
             .alert("出了点问题", isPresented: Binding(get: { library.problem != nil }, set: { if !$0 { library.problem = nil } })) {
                 Button("好") {}
@@ -39,7 +42,7 @@ struct RootView: View {
         NavigationSplitView {
             SidebarView(scope: $scope).navigationSplitViewColumnWidth(min: 170, ideal: 200)
         } content: {
-            NoteListView(selection: $selection, scope: $scope, pushes: false).navigationSplitViewColumnWidth(min: 240, ideal: 300)
+            list(pushes: false).navigationSplitViewColumnWidth(min: 240, ideal: 300)
         } detail: {
             detail
         }
@@ -47,11 +50,11 @@ struct RootView: View {
         GeometryReader { geo in
             if geo.size.width >= 600 {
                 if #available(iOS 27.1, *) {
-                    if listHidden, selection != nil {
+                    if listHidden, scope == .safe ? safeSelection != nil : selection != nil {
                         NavigationStack { detail }
                     } else if geo.size.width > geo.size.height {
                         ArrangementView {
-                            NavigationStack { NoteListView(selection: $selection, scope: $scope, pushes: false) }
+                            NavigationStack { list(pushes: false) }
                                 .splitArrangementLayoutSize(minWidth: 250, idealWidth: 330, maxWidth: 360)
                         } secondary: {
                             NavigationStack { detail }
@@ -61,7 +64,7 @@ struct RootView: View {
                         // 展开后竖着拿：系统的分栏在这个比例下只会上下叠（限定左右分，它就把编辑区整个藏掉），
                         // 所以自己左右排
                         HStack(spacing: 0) {
-                            NavigationStack { NoteListView(selection: $selection, scope: $scope, pushes: false) }
+                            NavigationStack { list(pushes: false) }
                                 .frame(width: 270)
                             Divider().ignoresSafeArea()
                             NavigationStack { detail }
@@ -69,15 +72,16 @@ struct RootView: View {
                     }
                 } else {
                     NavigationSplitView {
-                        NoteListView(selection: $selection, scope: $scope, pushes: false)
+                        list(pushes: false)
                     } detail: {
                         detail
                     }
                 }
             } else {
                 NavigationStack {
-                    NoteListView(selection: $selection, scope: $scope, pushes: true)
+                    list(pushes: true)
                         .navigationDestination(item: $selection) { EditorScreen(path: $0) }
+                        .navigationDestination(item: $safeSelection) { SafeDetail(id: $0) }
                 }
             }
         }
@@ -93,8 +97,20 @@ struct RootView: View {
     }
 
     @ViewBuilder
+    private func list(pushes: Bool) -> some View {
+        if scope == .safe {
+            SafeListView(selection: $safeSelection, scope: $scope, pushes: pushes)
+        } else {
+            NoteListView(selection: $selection, scope: $scope, pushes: pushes)
+        }
+    }
+
+    @ViewBuilder
     private var detail: some View {
-        if let selection, library.note(selection) != nil {
+        if scope == .safe {
+            // 换一个条目就换一个界面：上一条里点开的密码不能跟着留在下一条
+            SafeDetail(id: safeSelection ?? "", listHidden: hidesList ? $listHidden : nil).id(safeSelection)
+        } else if let selection, library.note(selection) != nil {
             EditorScreen(path: selection, listHidden: hidesList ? $listHidden : nil)
         } else {
             ContentUnavailableView("没有打开的笔记", systemImage: "note.text", description: Text("从左边选一篇，或者新建一篇"))
@@ -124,7 +140,10 @@ struct SidebarView: View {
                     ForEach(library.tags, id: \.self) { Label($0, systemImage: "number").tag(Scope.tag($0)) }
                 }
             }
-            Section { Label("回收站", systemImage: "trash").tag(Scope.trash) }
+            Section {
+                Label("证件夹", systemImage: "lock.shield").tag(Scope.safe)
+                Label("回收站", systemImage: "trash").tag(Scope.trash)
+            }
         }
     }
 }

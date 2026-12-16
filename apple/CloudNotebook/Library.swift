@@ -46,7 +46,7 @@ enum Sort: String, CaseIterable, Identifiable {
 
 /// 列表里看哪些笔记
 enum Scope: Hashable {
-    case all, folder(String), tag(String), trash
+    case all, folder(String), tag(String), trash, safe
 
     var title: String {
         switch self {
@@ -54,6 +54,7 @@ enum Scope: Hashable {
         case .folder(let f): (f as NSString).lastPathComponent
         case .tag(let t): "#" + t
         case .trash: "回收站"
+        case .safe: "证件夹"
         }
     }
 }
@@ -104,6 +105,8 @@ final class Library {
     private var saving: [String: Int] = [:]
     private var scanning = false
     private var scanAgain = false
+    /// 重新扫描过一遍之后调用：证件夹的数据也在笔记库里，跟着刷新
+    @ObservationIgnored var changed: (() -> Void)?
     @ObservationIgnored private var query: NSMetadataQuery?
     @ObservationIgnored private var rescanTask: Task<Void, Never>?
 
@@ -198,6 +201,7 @@ final class Library {
             }
             await loadPins()
             rebuild(tree)
+            changed?()
         } while scanAgain
     }
 
@@ -277,7 +281,7 @@ final class Library {
 
     func list(_ scope: Scope) -> [Note] {
         switch scope {
-        case .all, .trash: notes
+        case .all, .trash, .safe: notes
         case .folder(let f): notes.filter { $0.folder == f || $0.folder.hasPrefix(f + "/") }
         case .tag(let t): notes.filter { $0.tags.contains { $0 == t || $0.hasPrefix(t + "/") } }
         }

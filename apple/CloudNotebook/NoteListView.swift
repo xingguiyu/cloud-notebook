@@ -69,28 +69,9 @@ struct NoteListView: View {
     @ToolbarContentBuilder
     private var items: some ToolbarContent {
         #if os(iOS)
-        ToolbarItem(placement: .topBarLeading) {
-            Menu {
-                Picker("分类", selection: $scope) {
-                    Label("全部笔记", systemImage: "tray.full").tag(Scope.all)
-                    ForEach(library.folders, id: \.self) { Label($0, systemImage: "folder").tag(Scope.folder($0)) }
-                }
-                if !library.tags.isEmpty {
-                    Menu {
-                        Picker("标签", selection: $scope) {
-                            ForEach(library.tags, id: \.self) { Text($0).tag(Scope.tag($0)) }
-                        }
-                    } label: { Label("标签", systemImage: "number") }
-                }
-                Divider()
-                sortMenu
-                Button { scope = .trash } label: { Label("回收站", systemImage: "trash") }
-            } label: {
-                Label("分类", systemImage: "line.3.horizontal")
-            }
-        }
+        ToolbarItem(placement: .topBarLeading) { ScopeMenu(scope: $scope) }
         #else
-        ToolbarItem { sortMenu }
+        ToolbarItem { SortMenu() }
         #endif
         ToolbarItem(placement: .primaryAction) {
             Button {
@@ -102,14 +83,6 @@ struct NoteListView: View {
             .keyboardShortcut("n")
             .disabled(library.root == nil)
         }
-    }
-
-    private var sortMenu: some View {
-        @Bindable var library = library
-        return Menu {
-            Picker("排序", selection: $library.sort) { ForEach(Sort.allCases) { Text($0.label).tag($0) } }
-                .pickerStyle(.inline)
-        } label: { Label("排序", systemImage: "arrow.up.arrow.down") }
     }
 
     @ViewBuilder
@@ -208,5 +181,40 @@ struct TrashList: View {
     private func load() async {
         items = await library.trashed()
         loaded = true
+    }
+}
+
+/// iPhone 上代替侧边栏的分类菜单，笔记列表和证件夹共用
+struct ScopeMenu: View {
+    @Environment(Library.self) private var library
+    @Binding var scope: Scope
+
+    var body: some View {
+        Menu {
+            Picker("分类", selection: $scope) {
+                Label("全部笔记", systemImage: "tray.full").tag(Scope.all)
+                ForEach(library.folders, id: \.self) { Label($0, systemImage: "folder").tag(Scope.folder($0)) }
+            }
+            if !library.tags.isEmpty {
+                Menu {
+                    Picker("标签", selection: $scope) { ForEach(library.tags, id: \.self) { Text($0).tag(Scope.tag($0)) } }
+                } label: { Label("标签", systemImage: "number") }
+            }
+            if scope != .safe { SortMenu() }
+            Divider()
+            Button { scope = .safe } label: { Label("证件夹", systemImage: "lock.shield") }
+            Button { scope = .trash } label: { Label("回收站", systemImage: "trash") }
+        } label: { Label("分类", systemImage: "line.3.horizontal") }
+    }
+}
+
+struct SortMenu: View {
+    @Environment(Library.self) private var library
+    var body: some View {
+        @Bindable var library = library
+        Menu {
+            Picker("排序", selection: $library.sort) { ForEach(Sort.allCases) { Text($0.label).tag($0) } }
+                .pickerStyle(.inline)
+        } label: { Label("排序", systemImage: "arrow.up.arrow.down") }
     }
 }

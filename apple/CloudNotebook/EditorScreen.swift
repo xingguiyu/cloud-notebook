@@ -64,11 +64,7 @@ struct EditorScreen: View {
     private func items(_ text: String) -> some ToolbarContent {
         #if os(iOS)
         if let listHidden {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { withAnimation { listHidden.wrappedValue.toggle() } } label: {
-                    Label(listHidden.wrappedValue ? "显示列表" : "只看正文", systemImage: listHidden.wrappedValue ? "sidebar.left" : "arrow.up.left.and.arrow.down.right")
-                }
-            }
+            ToolbarItem(placement: .topBarLeading) { HideListButton(hidden: listHidden) }
         }
         #endif
         ToolbarItemGroup(placement: .primaryAction) {
@@ -101,6 +97,16 @@ struct EditorScreen: View {
                 guard let data = try await item.loadTransferable(type: Data.self) else { throw CoreError("读不到这张图片") }
                 try await editor.insertImage(data, into: path)
             } catch { library.problem = error.localizedDescription }
+        }
+    }
+}
+
+/// 收起旁边的列表，或者再展开
+struct HideListButton: View {
+    @Binding var hidden: Bool
+    var body: some View {
+        Button { withAnimation { hidden.toggle() } } label: {
+            Label(hidden ? "显示列表" : "收起列表", systemImage: hidden ? "sidebar.left" : "arrow.up.left.and.arrow.down.right")
         }
     }
 }
