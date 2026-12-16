@@ -63,6 +63,9 @@ struct TaskDetail: Decodable {
     let id: String
     let path: String
     let title: String
+    let state: String
+    let assignee: String
+    let waiting_on: String
     let brief: String
     let log: [Entry]
 }
@@ -177,7 +180,16 @@ struct TaskScreen: View {
             }
             .onChange(of: detail?.log.count) { _, n in if let n, n > 0 { withAnimation { proxy.scrollTo(n - 1, anchor: .bottom) } } }
         }
-        .safeAreaInset(edge: .bottom) { if info?.closed == false { answer } }
+        .safeAreaInset(edge: .bottom) {
+            if let info, !info.closed {
+                VStack(spacing: 10) {
+                    #if os(macOS)
+                    RunBar(path: path, info: info).padding(.horizontal, 16).frame(maxWidth: 800)
+                    #endif
+                    answer
+                }
+            }
+        }
         .navigationTitle(info?.id ?? "")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

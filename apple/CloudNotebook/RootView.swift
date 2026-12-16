@@ -7,6 +7,9 @@ struct RootView: View {
     @Environment(EditorHost.self) private var editor
     @Environment(Safe.self) private var safe
     @Environment(AppSettings.self) private var settings
+    #if os(macOS)
+    @Environment(Runner.self) private var runner
+    #endif
     /// 笔记库打开好了
     let opened: Bool
     @State private var selection: String?
@@ -27,6 +30,9 @@ struct RootView: View {
                     if selection != old { await library.tidyName(old) }
                 }
             }
+            #if DEBUG && os(macOS)
+            .task(id: opened) { if opened { await SelfTest.engines(runner, library) { scope = .tasks; selection = $0 } } }
+            #endif
             #if DEBUG
             // 看外观用：`CN_OPEN=<笔记>` 启动就打开这一篇
             .task(id: opened) { if opened, let p = ProcessInfo.processInfo.environment["CN_OPEN"] { selection = p } }

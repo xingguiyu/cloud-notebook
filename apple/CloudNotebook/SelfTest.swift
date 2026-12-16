@@ -7,6 +7,48 @@ import WebKit
 /// 会新建、改动、删除笔记，所以必须指定了测试文件夹才跑。
 @MainActor
 enum SelfTest {
+    #if os(macOS)
+    /// `CN_SELFTEST=run CN_REPO=<测试仓库>`：真的启动 Claude Code 和 Codex 走一遍，会用掉一点额度，所以单独跑
+    static func engines(_ runner: Runner, _ library: Library, show: (String) -> Void) async {
+        let env = ProcessInfo.processInfo.environment
+        guard env["CN_ROOT"] != nil, env["CN_SELFTEST"] == "run", let repo = env["CN_REPO"] else { return }
+        func check(_ name: String, _ ok: Bool, _ detail: String = "") { print(ok ? "ok   " : "FAIL ", name, ok ? "" : detail) }
+        func until(_ seconds: Int, _ f: () async -> Bool) async -> Bool {
+            for _ in 0..<seconds { if await f() { return true }; try? await Task.sleep(for: .seconds(1)) }
+            return false
+        }
+        func read(_ p: String) async -> TaskDetail? { try? await Core.call("task_read", ["path": p]) }
+        do {
+            let a: String = try await Core.call("task_new", ["folder": "工作", "title": "写问候语", "brief": "先用 ask_question 问用户（me）：称呼用「你」还是「您」？得到答复后，把一句问候写进项目根目录的 hello.txt，然后交付。", "assignee": "claude"])
+            do { try await runner.start(a, .claude, .edit); check("没绑定时不启动", false) } catch { check("没绑定时不启动", true) }
+            let _: [String: JSONAny] = try await Core.call("docs_bind", ["folder": "工作", "dir": repo])
+            await library.rescan()
+            show(a)
+            try await runner.start(a, .claude, .edit)
+            check("启动后显示在跑", runner.runs[a]?.live == true)
+            let b: String = try await Core.call("task_new", ["folder": "工作", "title": "数文件", "brief": "数一下项目根目录有几个文件，交付数字。不要改文件。", "assignee": "codex"])
+            do { try await runner.start(b, .codex, .edit); check("同一目录不让两个一起改", false) } catch { check("同一目录不让两个一起改", true) }
+            try await runner.start(b, .codex, .look)
+            check("Claude 停下来问我", await until(150) { await read(a)?.state == "waiting" && runner.runs[a]?.live == false }, runner.runs[a]?.problem ?? "")
+            let first = runner.runs[a]?.id
+            let _: TaskDetail = try await Core.call("task_say", ["path": a, "text": "用「您」"])
+            check("回复后自动接着做", await until(30) { runner.runs[a]?.id != first && runner.runs[a]?.live == true })
+            check("Claude 交付", await until(150) { await read(a)?.state == "review" && runner.runs[a]?.live == false }, runner.runs[a]?.problem ?? "")
+            let hello = (try? String(contentsOfFile: repo + "/hello.txt", encoding: .utf8)) ?? ""
+            check("按答复写了文件", hello.contains("您"), hello)
+            check("Codex 交付", await until(120) { await read(b)?.state == "review" && runner.runs[b]?.live == false }, runner.runs[b]?.problem ?? "")
+            let c: String = try await Core.call("task_new", ["folder": "工作", "title": "停", "brief": "把 1 到 500 的英文数词逐个写出来再交付。", "assignee": "claude"])
+            try await runner.start(c, .claude, .look)
+            try? await Task.sleep(for: .seconds(6))
+            runner.stop(c)
+            check("能停下来", await until(12) { runner.runs[c]?.live == false } && !runner.follows(c))
+            for r in runner.runs.values { print("--- \(r.task) \(r.engine) \(r.problem ?? "正常")"); for l in r.lines { print("  ", l.text.prefix(160).replacing("\n", with: " ")) } }
+        } catch { check("启动 AI", false, error.localizedDescription) }
+        print("自测结束")
+    }
+    private struct JSONAny: Decodable { init(from decoder: Decoder) throws {} }
+    #endif
+
     /// `CN_ROOT=auto`：在临时目录里现建一个测试库（真机上用）
     nonisolated static func root(_ value: String) -> URL {
         guard value == "auto" else { return URL(fileURLWithPath: value) }
@@ -79,7 +121,7 @@ enum SelfTest {
 
     static func run(_ library: Library, _ editor: EditorHost, _ safe: Safe, open: @escaping (String?) -> Void, safe show: @escaping (String?) -> Void) async {
         let env = ProcessInfo.processInfo.environment
-        guard env["CN_ROOT"] != nil, env["CN_SELFTEST"] != nil, let root = library.root else { return }
+        guard env["CN_ROOT"] != nil, env["CN_SELFTEST"] != nil, env["CN_SELFTEST"] != "run", let root = library.root else { return }
         // 打一行就马上送出去，电脑那边要跟着它的进度截图
         setvbuf(stdout, nil, _IONBF, 0)
         /// 先等一小会儿，再等保存都写完：机器忙的时候固定时长不够

@@ -364,3 +364,31 @@
 "iCloud 同步中" = "Syncing with iCloud";
 "收起格式栏" = "Hide Format Bar";
 "更多格式" = "More Formatting";
+
+/* 从任务里启动 AI */
+"只看，不改文件" = "Look only, no changes";
+"可以改这个项目的文件" = "Can edit this project’s files";
+"可以改文件和运行命令" = "Can edit files and run commands";
+"这个任务所在的文件夹还没绑定到本地项目。到「设置 → 项目文档」里绑定后再开始。" = "This task’s folder isn’t linked to a local project. Link it in Settings → Project Documents first.";
+"「允许 AI 写入」关着，AI 没法往任务里写。到「设置 → 项目文档」里打开。" = "“Allow AI to write” is off, so the AI can’t write to the task. Turn it on in Settings → Project Documents.";
+"这个任务已经在跑了" = "This task is already running";
+"%@ 正在改这个项目的文件，等它停下来再开始，或者选「只看」。" = "%@ is editing this project’s files. Wait for it to stop, or choose “Look only”.";
+"没找到 %@ 的命令行工具。先在终端里装好并登录。" = "Couldn’t find the %@ command-line tool. Install it and sign in from Terminal first.";
+"超过 %lld 分钟，已停下" = "Stopped after %lld minutes";
+"已手动停止" = "Stopped by you";
+"异常退出（%lld）" = "Exited with an error (%lld)";
+"做满 %lld 轮，已停下" = "Stopped after %lld turns";
+"没有权限，已拦下：%@" = "Not permitted, blocked: %@";
+"%@ 正在做" = "%@ is working";
+"日志" = "Log";
+"停止" = "Stop";
+"权限" = "Permission";
+"停下来等你。你回复后它会接着做。" = "Waiting for you. It continues after you reply.";
+"这一轮结束了" = "This run has ended";
+"只有交给 Claude 或 Codex 的任务能从这里开始" = "Only tasks assigned to Claude or Codex can be started here";
+"轮到你了" = "Your turn";
+"在这台 Mac 上启动，用你自己的额度" = "Runs on this Mac, using your own plan";
+"叫 %@ 来回答" = "Ask %@ to Answer";
+"让 %@ 继续" = "Continue with %@";
+"让 %@ 开始" = "Start %@";
+"在访达里显示" = "Show in Finder";

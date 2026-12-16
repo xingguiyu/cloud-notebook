@@ -15,6 +15,9 @@ struct CloudNotebookApp: App {
     @State private var editor = EditorHost()
     @State private var safe = Safe()
     @State private var settings = AppSettings()
+    #if os(macOS)
+    @State private var runner = Runner()
+    #endif
     @Environment(\.scenePhase) private var scenePhase
     @State private var leftAt: Date?
     @State private var opened = false
@@ -26,6 +29,9 @@ struct CloudNotebookApp: App {
                 .environment(editor)
                 .environment(safe)
                 .environment(settings)
+                #if os(macOS)
+                .environment(runner)
+                #endif
                 .tint(settings.palette.accent)
                 .preferredColorScheme(settings.colorScheme)
                 .task {
