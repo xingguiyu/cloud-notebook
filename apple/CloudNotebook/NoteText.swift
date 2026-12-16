@@ -48,6 +48,17 @@ enum NoteText {
         return String(out.prefix(200))
     }
 
+    static func words(of text: String) -> Int { body(of: text).unicodeScalars.reduce(0) { $0 + ($1.properties.isWhitespace ? 0 : 1) } }
+
+    static func images(of text: String) -> [String] {
+        guard text.contains("](") else { return [] }
+        return text.matches(of: /!\[[^\]]*\]\((assets\/[^)\s]+)\)/).prefix(3).map { String($0.1).removingPercentEncoding ?? String($0.1) }.filter { !$0.contains("..") }
+    }
+
+    static func hasTodo(_ text: String) -> Bool {
+        text.contains("[ ]") && text.split(separator: "\n").contains { $0.firstMatch(of: /^\s*[-*+]\s+\[ \]/) != nil }
+    }
+
     static func tags(of text: String) -> [String] {
         var seen: [String] = []
         var inCode = false

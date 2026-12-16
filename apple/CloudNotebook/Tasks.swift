@@ -70,6 +70,7 @@ struct TaskDetail: Decodable {
 /// 所有项目的任务，轮到自己的排最前
 struct TaskListView: View {
     @Environment(Library.self) private var library
+    @Environment(AppSettings.self) private var settings
     @Binding var selection: String?
     @Binding var scope: Scope
     let pushes: Bool
@@ -88,13 +89,16 @@ struct TaskListView: View {
     var body: some View {
         List(selection: pushes ? .constant(nil) : $selection) {
             ForEach(groups, id: \.notes) { g in
-                Section(g.title) { ForEach(g.notes) { row($0).tag($0.path) } }
+                Text(g.title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
+                    .listRowSeparator(.hidden).listRowBackground(Color.clear).selectionDisabled()
+                ForEach(g.notes) { row($0).tag($0.path) }
             }
         }
-        #if os(iOS)
         .listStyle(.plain)
+        #if os(iOS)
         .refreshable { await library.rescan() }
         #endif
+        .modifier(ListBackground())
         .navigationTitle(Scope.tasks.title)
         .overlay {
             if library.tasks.isEmpty {
@@ -121,17 +125,28 @@ struct TaskListView: View {
                 Text(note.title).font(.headline).lineLimit(2)
                 HStack(spacing: 6) {
                     Text(verbatim: t.id)
-                    Text(t.state.label).foregroundStyle(t.state.color)
+                    Text(t.state.label).foregroundStyle(!pushes && selection == note.path ? .white : t.state.color)
                     Text(verbatim: TaskInfo.name(t.assignee))
                     Spacer()
                     Text(note.modified, format: .relative(presentation: .named))
                 }
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .font(.caption).foregroundStyle(!pushes && selection == note.path ? AnyShapeStyle(.white.opacity(0.82)) : AnyShapeStyle(.secondary)).lineLimit(1)
             }
-            .padding(.vertical, 4)
+            let active = !pushes && selection == note.path
+            let card = content
+                .foregroundStyle(active ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+                .background(active ? AnyShapeStyle(settings.palette.selected) : AnyShapeStyle(.quaternary.opacity(0.4)), in: .rect(cornerRadius: 12))
+                .listRowSeparator(.hidden).listRowBackground(Color.clear).listRowInsets(.init(top: 3, leading: 10, bottom: 3, trailing: 10))
             if pushes {
-                Button { selection = note.path } label: { content.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }.buttonStyle(.plain)
-            } else { content }
+                Button { selection = note.path } label: { card.contentShape(Rectangle()) }.buttonStyle(.plain)
+            } else {
+                #if os(macOS)
+                card.background { PlainSelection() }
+                #else
+                card
+                #endif
+            }
         }
     }
 }
@@ -217,11 +232,11 @@ struct TaskScreen: View {
 
     private var answer: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField(info?.myTurn == true ? "回复后会继续做" : "留言", text: $draft, axis: .vertical).lineLimit(1...6).textFieldStyle(.roundedBorder)
-            Button("发送") { send() }.buttonStyle(.borderedProminent).disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            TextField(info?.myTurn == true ? "回复后会继续做" : "留言", text: $draft, axis: .vertical).lineLimit(1...6).textFieldStyle(.plain).padding(.horizontal, 16).padding(.vertical, 11).glassEffect(.regular, in: .rect(cornerRadius: 22))
+            Button { send() } label: { Image(systemName: "arrow.up").fontWeight(.semibold).frame(width: 26, height: 30) }.accessibilityLabel("发送").buttonStyle(.glassProminent).buttonBorderShape(.circle).disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .padding(12)
-        .background(.bar)
+        .padding(.horizontal, 16).padding(.bottom, 14)
+        .frame(maxWidth: 800)
     }
 
     private var actions: some View {

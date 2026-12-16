@@ -178,7 +178,6 @@
 "跟随系统" = "System";
 "浅色" = "Light";
 "深色" = "Dark";
-"正文主题色" = "Editor Accent";
 "珊瑚" = "Coral";
 "墨蓝" = "Ocean";
 "森林" = "Forest";
@@ -351,3 +350,17 @@
 "内容太长（超过 64 KB）。长的内容请另存成项目文档，在这里写上它的名字。" = "Too long (over 64 KB). Save long content as a project document and name it here.";
 "只有用户能改状态和负责人" = "Only the user can change the state or assignee";
 "要写内容" = "Write something first";
+
+/* 主题和分类 */
+"主题" = "Theme";
+"纸张" = "Paper";
+"石墨" = "Graphite";
+"浅色外观下用深色侧边栏" = "Dark sidebar in light appearance";
+"未打标签" = "Untagged";
+"今天" = "Today";
+"已置顶" = "Pinned";
+"已加密" = "Encrypted";
+"%lld 字" = "%lld characters";
+"iCloud 同步中" = "Syncing with iCloud";
+"收起格式栏" = "Hide Format Bar";
+"更多格式" = "More Formatting";

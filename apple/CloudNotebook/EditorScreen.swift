@@ -6,6 +6,7 @@ import SwiftUI
 struct EditorScreen: View {
     @Environment(Library.self) private var library
     @Environment(EditorHost.self) private var editor
+    @Environment(AppSettings.self) private var settings
     @Environment(\.scenePhase) private var scenePhase
     let path: String
     /// 收起 / 展开旁边的列表；没有并排列表时是 nil
@@ -51,6 +52,18 @@ struct EditorScreen: View {
         if let text {
             EditorWebView(path: path, text: text, source: source)
                 .ignoresSafeArea(.container)
+                #if os(macOS)
+                .overlay(alignment: .bottom) {
+                    if settings.formatBar {
+                        HStack(spacing: 2) { FormatButtons(editor: editor) }
+                            .labelStyle(.iconOnly).buttonStyle(.borderless).menuStyle(.borderlessButton).menuIndicator(.hidden).controlSize(.large).tint(.primary).foregroundStyle(.primary)
+                            .padding(.horizontal, 14).frame(height: 44)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                            .padding(.bottom, 18)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                #endif
                 .overlay(alignment: .bottom) {
                     if note?.conflicted == true {
                         Button { settling = true } label: { Label("这篇在两台设备上都改过，点这里选", systemImage: "exclamationmark.triangle.fill") }
@@ -86,7 +99,12 @@ struct EditorScreen: View {
             }
         }
         #if os(macOS)
-        ToolbarItemGroup(placement: .secondaryAction) { FormatButtons(editor: editor) }
+        // 平时只留两个常用的，其余的收在底下那条格式栏里
+        ToolbarItemGroup(placement: .secondaryAction) {
+            HeadingMenu(editor: editor)
+            Button { editor.exec("todo") } label: { Label("待办", systemImage: "checklist") }
+            Button { withAnimation(.snappy) { settings.formatBar.toggle() } } label: { Label(settings.formatBar ? "收起格式栏" : "更多格式", systemImage: settings.formatBar ? "chevron.down.circle" : "ellipsis.circle") }
+        }
         #endif
     }
 
@@ -122,15 +140,22 @@ struct HideListButton: View {
     }
 }
 
-/// 格式按钮：iPhone 上浮在键盘上面，Mac 上在工具栏里
-struct FormatButtons: View {
+struct HeadingMenu: View {
     let editor: EditorHost
-
     var body: some View {
         Menu {
             ForEach(1..<5) { n in Button("标题 \(n)") { editor.exec("h\(n)") } }
             Button("正文") { editor.exec("paragraph") }
-        } label: { Label("标题", systemImage: "textformat.size") }
+        } label: { Label("标题", systemImage: "textformat") }
+    }
+}
+
+/// 全部格式按钮：iPhone 上浮在键盘上面，Mac 上是编辑区底下可以收起的一条
+struct FormatButtons: View {
+    let editor: EditorHost
+
+    var body: some View {
+        HeadingMenu(editor: editor)
         button("待办", "checklist", "todo")
         button("列表", "list.bullet", "bullet")
         button("编号列表", "list.number", "ordered")
@@ -147,7 +172,10 @@ struct FormatButtons: View {
     }
 
     private func button(_ title: LocalizedStringKey, _ icon: String, _ command: String) -> some View {
-        Button { editor.exec(command) } label: { Label(title, systemImage: icon) }
+        Button { editor.exec(command) } label: { Label(title, systemImage: icon).frame(minWidth: 26, minHeight: 30) }
+            #if os(macOS)
+            .help(title)
+            #endif
     }
 }
 

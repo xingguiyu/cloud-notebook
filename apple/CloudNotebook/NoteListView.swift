@@ -3,6 +3,8 @@ import SwiftUI
 struct NoteListView: View {
     @Environment(Library.self) private var library
     @Environment(EditorHost.self) private var editor
+    @Environment(AppSettings.self) private var settings
+    @FocusState private var searching: Bool
     @Binding var selection: String?
     @Binding var scope: Scope
     /// 窄屏：点一篇是「进到下一层」；宽屏：点一篇是「在旁边打开」
@@ -24,6 +26,9 @@ struct NoteListView: View {
             if scope == .trash { TrashList() } else { list }
         }
         .navigationTitle(scope.title)
+        #if os(macOS)
+        .toolbar(removing: scope == .trash ? nil : .title)
+        #endif
         .toolbar { items }
         .sheet(item: $locking) { PasswordSheet(request: $0) }
     }
@@ -33,6 +38,9 @@ struct NoteListView: View {
             ForEach(shown) { note in
                 row(note)
                     .tag(note.path)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(.init(top: 3, leading: 10, bottom: 3, trailing: 10))
+                    .listRowBackground(Color.clear)
                     .swipeActions(edge: .leading) {
                         Button { library.togglePin(note.path) } label: { Label(note.pinned ? "取消置顶" : "置顶", systemImage: note.pinned ? "pin.slash" : "pin") }
                             .tint(.orange)
@@ -49,11 +57,14 @@ struct NoteListView: View {
             // 长按一篇再拖：手动排序。搜索结果按相关程度排，不能拖
             .onMove(perform: query.isEmpty ? { library.reorder(shown, from: $0, to: $1) } : nil)
         }
-        #if os(iOS)
         .listStyle(.plain)
+        .modifier(ListBackground())
+        #if os(iOS)
         .refreshable { await library.rescan() }
-        #endif
         .searchable(text: $query, prompt: "搜索")
+        #else
+        .safeAreaInset(edge: .top, spacing: 0) { header }
+        #endif
         .task(id: query) {
             let q = query.trimmingCharacters(in: .whitespaces)
             if q.isEmpty { hits = []; return }
@@ -69,12 +80,34 @@ struct NoteListView: View {
         }
     }
 
+    #if os(macOS)
+    /// 搜索、这一类的名字和篇数、排序，和旧版一样放在列表自己头上
+    private var header: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("搜索", text: $query).textFieldStyle(.plain).focused($searching).onExitCommand { query = ""; searching = false }
+                if !query.isEmpty { Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(.secondary) }
+            }
+            .padding(.horizontal, 12).frame(height: 32)
+            .glassEffect(.regular, in: .capsule)
+            .background { Button("搜索") { searching = true }.keyboardShortcut("f", modifiers: [.command, .shift]).opacity(0).accessibilityHidden(true) }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(scope.title).font(.headline).lineLimit(1)
+                Text("\(shown.count)").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                SortMenu().menuStyle(.borderlessButton).fixedSize().font(.caption)
+            }
+            .padding(.horizontal, 6)
+        }
+        .padding(.horizontal, 12).padding(.bottom, 8).padding(.top, 2)
+    }
+    #endif
+
     @ToolbarContentBuilder
     private var items: some ToolbarContent {
         #if os(iOS)
         ToolbarItem(placement: .topBarLeading) { ScopeMenu(scope: $scope) }
-        #else
-        ToolbarItem { SortMenu() }
         #endif
         ToolbarItem(placement: .primaryAction) {
             Button {
@@ -137,38 +170,70 @@ struct NoteListView: View {
 
     @ViewBuilder
     private func row(_ note: Note) -> some View {
-        let content = VStack(alignment: .leading, spacing: 5) {
+        let card = NoteCard(note: note, active: !pushes && selection == note.path, folder: library.root?.appendingPathComponent(note.folder), fill: settings.palette.selected)
+        if pushes {
+            Button { selection = note.path } label: { card.contentShape(Rectangle()) }.buttonStyle(.plain)
+        } else {
+            #if os(macOS)
+            card.background { PlainSelection() }
+            #else
+            card
+            #endif
+        }
+    }
+}
+
+/// 列表里的一张卡片。选中的用主题色
+struct NoteCard: View {
+    let note: Note
+    let active: Bool
+    let folder: URL?
+    let fill: Color
+
+    private var dim: AnyShapeStyle { active ? AnyShapeStyle(.white.opacity(0.82)) : AnyShapeStyle(.secondary) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 5) {
-                if note.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.orange) }
+                if note.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(active ? AnyShapeStyle(.white) : AnyShapeStyle(.tint)) }
                 if note.conflicted { Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.yellow).accessibilityLabel("有两个版本") }
-                if note.locked { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.secondary) }
+                if note.locked { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(dim) }
                 Text(note.title).font(.headline).lineLimit(1)
             }
-            if !note.excerpt.isEmpty {
-                Text(note.excerpt).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            if !note.excerpt.isEmpty { Text(note.excerpt).font(.subheadline).lineSpacing(3).foregroundStyle(dim).lineLimit(3) }
+            if let folder, !note.images.isEmpty {
+                HStack(spacing: 6) { ForEach(note.images.prefix(2), id: \.self) { NoteThumb(url: folder.appendingPathComponent($0)) } }
             }
-            HStack(spacing: 6) {
-                if note.missing {
-                    Label("正在从 iCloud 下载", systemImage: "icloud.and.arrow.down")
-                } else {
-                    Text(note.modified, format: Calendar.current.isDateInToday(note.modified) ? .dateTime.hour().minute() : .dateTime.year().month().day())
-                    if let t = note.task { Text(verbatim: t.id); Text(t.state.label).foregroundStyle(t.state.color) }
-                    if let s = note.status { Text(s.label).foregroundStyle(s.color) }
-                    ForEach(note.tags.prefix(3), id: \.self) { Text("#" + $0) }
-                }
-            }
-            .lineLimit(1)
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            // 一行放不下就少放几个标签，不把标签挤成省略号
+            ViewThatFits(in: .horizontal) { meta(tags: 2); meta(tags: 1); meta(tags: 0) }
+                .font(.caption).foregroundStyle(dim).lineLimit(1)
         }
-        .padding(.vertical, 4)
+        .foregroundStyle(active ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(active ? AnyShapeStyle(fill) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 12))
+        .overlay(alignment: .bottom) { if !active { Divider().padding(.horizontal, 12).offset(y: 3) } }
+    }
 
-        if pushes {
-            Button { selection = note.path } label: { content.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-        } else {
-            content
+    private func meta(tags: Int) -> some View {
+        HStack(spacing: 6) {
+            if note.missing {
+                Label("正在从 iCloud 下载", systemImage: "icloud.and.arrow.down")
+            } else {
+                Text(note.modified, format: Calendar.current.isDateInToday(note.modified) ? .dateTime.hour().minute() : .dateTime.year().month().day())
+                if note.words > 0 { Text("\(note.words) 字") }
+                if let t = note.task { chip(t.id); chip(t.state.label, t.state.color) }
+                if let s = note.status { chip(s.label, s.color) }
+                ForEach(note.tags.prefix(tags), id: \.self) { chip("#" + $0) }
+            }
         }
+    }
+
+    private func chip(_ text: String, _ color: Color? = nil) -> some View {
+        Text(verbatim: text)
+            .foregroundStyle(active ? AnyShapeStyle(.white) : color.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(active ? AnyShapeStyle(.white.opacity(0.2)) : AnyShapeStyle(.quaternary.opacity(0.6)), in: .capsule)
     }
 }
 
@@ -217,6 +282,7 @@ struct ScopeMenu: View {
             Picker("分类", selection: $scope) {
                 Label("全部笔记", systemImage: "tray.full").tag(Scope.all)
                 Label("AI 任务", systemImage: "checklist").tag(Scope.tasks)
+                ForEach(Scope.smart, id: \.self) { Label($0.title, systemImage: $0.icon).tag($0) }
                 ForEach(library.folders, id: \.self) { Label($0, systemImage: "folder").tag(Scope.folder($0)) }
             }
             if !library.tags.isEmpty {

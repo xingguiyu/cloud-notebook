@@ -108,6 +108,13 @@ body,
 .md-wysiwyg .ProseMirror {
   padding: calc(var(--in-top, 0px) + 12px) calc(var(--in-right, 0px) + 22px) calc(var(--in-bottom, 0px) + 30vh) calc(var(--in-left, 0px) + 22px);
 }
+/* 宽的时候左边让出标题级别的位置，正文也不顶着边 */
+@media (min-width: 560px) {
+  .md-wysiwyg .ProseMirror {
+    padding-left: calc(var(--in-left, 0px) + 52px);
+    padding-right: calc(var(--in-right, 0px) + 52px);
+  }
+}
 .embed-editor:has(.source-editor) {
   padding: var(--in-top, 0px) var(--in-right, 0px) var(--in-bottom, 0px) var(--in-left, 0px);
   box-sizing: border-box;

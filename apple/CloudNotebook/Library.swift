@@ -19,6 +19,12 @@ struct Note: Identifiable, Hashable {
     var conflicted = false
     /// 项目文档的状态；普通笔记没有
     var status: DocStatus?
+    /// 正文字数（不算空白）
+    var words = 0
+    /// 开头几张图，相对这篇笔记的位置
+    var images: [String] = []
+    /// 还有没勾掉的待办
+    var todo = false
     /// 任务单的信息；别的笔记没有
     var task: TaskInfo?
 
@@ -52,16 +58,39 @@ enum Sort: String, CaseIterable, Identifiable {
 
 /// 列表里看哪些笔记
 enum Scope: Hashable {
-    case all, tasks, folder(String), tag(String), trash, safe
+    case all, untagged, todo, today, pinned, locked, tasks, folder(String), tag(String), trash, safe
 
     var title: String {
         switch self {
         case .all: String(localized: "全部笔记")
         case .folder(let f): (f as NSString).lastPathComponent
         case .tag(let t): "#" + t
+        case .untagged: String(localized: "未打标签")
+        case .todo: String(localized: "待办")
+        case .today: String(localized: "今天")
+        case .pinned: String(localized: "已置顶")
+        case .locked: String(localized: "已加密")
         case .tasks: String(localized: "AI 任务")
         case .trash: String(localized: "回收站")
         case .safe: String(localized: "证件夹")
+        }
+    }
+
+    /// 按内容自动归的几类
+    static let smart: [Scope] = [.untagged, .todo, .today, .pinned, .locked]
+    var icon: String {
+        switch self {
+        case .all: "tray.full"
+        case .untagged: "tag.slash"
+        case .todo: "checkmark.square"
+        case .today: "calendar"
+        case .pinned: "pin"
+        case .locked: "lock"
+        case .tasks: "checklist"
+        case .folder: "folder"
+        case .tag: "number"
+        case .trash: "trash"
+        case .safe: "lock.shield"
         }
     }
 }
@@ -108,6 +137,8 @@ final class Library {
     var sort = Sort(rawValue: UserDefaults.standard.string(forKey: "sort") ?? "") ?? .modified {
         didSet { UserDefaults.standard.set(sort.rawValue, forKey: "sort"); arrange() }
     }
+    /// 列表里现在这份摘要是按哪份内容算的
+    private var described: [String: String] = [:]
     /// 有冲突的笔记
     private var conflicts: Set<String> = []
     /// 有保存还没写完的笔记：重新扫描时以内存里的为准
@@ -231,6 +262,12 @@ final class Library {
             // 正在保存的：内存里的修改时间更新
             if saving[f.path] != nil, let o = old[f.path] { modified = o.modified }
             let created = f.created > 0 ? Date(timeIntervalSince1970: f.created / 1000) : modified
+            // 内容没变的不重新算：笔记多的时候，每次扫描都算一遍摘要和字数会卡
+            if var same = old[f.path], let seen = described[f.path], seen == contents[f.path] {
+                (same.modified, same.created, same.pinned, same.conflicted) = (modified, created, pins.contains(f.path), false)
+                return same
+            }
+            described[f.path] = contents[f.path]
             return Self.describe(f.path, contents[f.path], modified: modified, created: created, pinned: pins.contains(f.path))
         }
         // 刚新建、还没落盘的笔记先留着
@@ -288,6 +325,9 @@ final class Library {
             tags: locked ? [] : text.map(NoteText.tags) ?? [],
             modified: modified, created: created, pinned: pinned, locked: locked, missing: text == nil,
             status: locked ? nil : text.flatMap(NoteText.status),
+            words: locked ? 0 : text.map(NoteText.words) ?? 0,
+            images: locked ? [] : text.map(NoteText.images) ?? [],
+            todo: locked ? false : text.map(NoteText.hasTodo) ?? false,
             task: locked ? nil : text.flatMap(TaskInfo.init)
         )
     }
@@ -302,6 +342,11 @@ final class Library {
     func list(_ scope: Scope) -> [Note] {
         switch scope {
         case .all, .trash, .safe: notes
+        case .untagged: notes.filter { $0.tags.isEmpty && !$0.locked && !$0.missing }
+        case .todo: notes.filter(\.todo)
+        case .today: notes.filter { Calendar.current.isDateInToday($0.modified) }
+        case .pinned: notes.filter(\.pinned)
+        case .locked: notes.filter(\.locked)
         case .tasks: tasks
         case .folder(let f): notes.filter { $0.folder == f || $0.folder.hasPrefix(f + "/") }
         case .tag(let t): notes.filter { $0.tags.contains { $0 == t || $0.hasPrefix(t + "/") } }
@@ -350,6 +395,7 @@ final class Library {
             let i = notes.firstIndex { $0.path == path }
             var n = Self.describe(path, text, modified: .now, created: i.map { notes[$0].created } ?? .now, pinned: pin)
             n.conflicted = conflicts.contains(path)
+            described[path] = text
             if let i { notes[i] = n } else { notes.append(n) }
             arrange()
         }

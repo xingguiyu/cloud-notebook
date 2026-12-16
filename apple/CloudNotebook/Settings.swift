@@ -16,6 +16,11 @@ final class AppSettings {
     var lineHeight = number("lineHeight", 1.7) { didSet { Self.d.set(lineHeight, forKey: "lineHeight"); changed?() } }
     var showHeadingLevel = flag("showHeadingLevel", true) { didSet { Self.d.set(showHeadingLevel, forKey: "showHeadingLevel"); changed?() } }
     var theme = d.string(forKey: "theme") ?? "coral" { didSet { Self.d.set(theme, forKey: "theme"); changed?() } }
+    /// Mac：浅色外观下侧边栏也用深色，和旧版一样
+    var darkSidebar = flag("darkSidebar", true) { didSet { Self.d.set(darkSidebar, forKey: "darkSidebar") } }
+    /// 编辑区底下那条完整的格式栏
+    var formatBar = flag("formatBar", false) { didSet { Self.d.set(formatBar, forKey: "formatBar") } }
+    var palette: Theme { Theme.named(theme) }
     /// 离开应用多少分钟后，加密笔记和证件夹重新上锁
     var lockMinutes = Int(number("lockMinutes", 5)) { didSet { Self.d.set(Double(lockMinutes), forKey: "lockMinutes") } }
     var exportTemplate = d.string(forKey: "exportTemplate") ?? "clean" { didSet { Self.d.set(exportTemplate, forKey: "exportTemplate") } }
@@ -39,11 +44,6 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var changingPassword = false
 
-    private let themes: [(id: String, name: LocalizedStringKey, color: Color)] = [
-        ("coral", "珊瑚", Color(red: 0.9, green: 0.28, blue: 0.3)), ("ocean", "墨蓝", Color(red: 0.15, green: 0.39, blue: 0.92)), ("forest", "森林", Color(red: 0.08, green: 0.5, blue: 0.24)),
-        ("wisteria", "紫藤", Color(red: 0.49, green: 0.23, blue: 0.93)), ("amber", "琥珀", Color(red: 0.76, green: 0.25, blue: 0.05)),
-    ]
-
     var body: some View {
         @Bindable var settings = settings
         Form {
@@ -53,17 +53,21 @@ struct SettingsView: View {
                     Text("浅色").tag(AppSettings.Look.light)
                     Text("深色").tag(AppSettings.Look.dark)
                 }
-                LabeledContent("正文主题色") {
+                LabeledContent("主题") {
                     HStack(spacing: 10) {
-                        ForEach(themes, id: \.id) { t in
+                        ForEach(Theme.all) { t in
                             Button { settings.theme = t.id } label: {
-                                Circle().fill(t.color).frame(width: 24, height: 24)
+                                Circle().fill(t.accent).frame(width: 24, height: 24)
+                                    .overlay { if t.id == "paper" { Circle().strokeBorder(t.editor, lineWidth: 5) } }
                                     .overlay { if settings.theme == t.id { Image(systemName: "checkmark").font(.caption.bold()).foregroundStyle(.white) } }
                             }
                             .buttonStyle(.plain).accessibilityLabel(Text(t.name))
                         }
                     }
                 }
+                #if os(macOS)
+                Toggle("浅色外观下用深色侧边栏", isOn: $settings.darkSidebar)
+                #endif
             }
             Section("正文排版") {
                 Picker("字体", selection: $settings.font) {
@@ -100,6 +104,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("设置")
+        .tint(settings.palette.accent)
         .sheet(isPresented: $changingPassword) { ChangeSafePassword() }
         #if os(iOS)
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }

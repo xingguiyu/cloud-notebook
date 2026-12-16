@@ -26,6 +26,7 @@ struct CloudNotebookApp: App {
                 .environment(editor)
                 .environment(safe)
                 .environment(settings)
+                .tint(settings.palette.accent)
                 .preferredColorScheme(settings.colorScheme)
                 .task {
                     editor.library = library
@@ -66,6 +67,7 @@ struct CloudNotebookApp: App {
                 Tab("项目文档", systemImage: "doc.on.doc") { DocsSettings() }
             }
             .environment(library).environment(safe).environment(settings)
+            .tint(settings.palette.accent)
         }
         #endif
     }
