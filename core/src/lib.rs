@@ -10,3 +10,4 @@ pub mod library;
 pub mod mcp;
 pub mod safe;
 pub mod sealed;
+pub mod tasks;

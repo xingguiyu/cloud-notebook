@@ -19,6 +19,8 @@ struct Note: Identifiable, Hashable {
     var conflicted = false
     /// 项目文档的状态；普通笔记没有
     var status: DocStatus?
+    /// 任务单的信息；别的笔记没有
+    var task: TaskInfo?
 
     var id: String { path }
     var folder: String { (path as NSString).deletingLastPathComponent }
@@ -50,13 +52,14 @@ enum Sort: String, CaseIterable, Identifiable {
 
 /// 列表里看哪些笔记
 enum Scope: Hashable {
-    case all, folder(String), tag(String), trash, safe
+    case all, tasks, folder(String), tag(String), trash, safe
 
     var title: String {
         switch self {
         case .all: String(localized: "全部笔记")
         case .folder(let f): (f as NSString).lastPathComponent
         case .tag(let t): "#" + t
+        case .tasks: String(localized: "AI 任务")
         case .trash: String(localized: "回收站")
         case .safe: String(localized: "证件夹")
         }
@@ -284,7 +287,8 @@ final class Library {
             excerpt: locked ? "" : text.map(NoteText.excerpt) ?? "",
             tags: locked ? [] : text.map(NoteText.tags) ?? [],
             modified: modified, created: created, pinned: pinned, locked: locked, missing: text == nil,
-            status: locked ? nil : text.flatMap(NoteText.status)
+            status: locked ? nil : text.flatMap(NoteText.status),
+            task: locked ? nil : text.flatMap(TaskInfo.init)
         )
     }
 
@@ -292,9 +296,13 @@ final class Library {
 
     func note(_ path: String?) -> Note? { notes.first { $0.path == path } }
 
+    /// 所有任务单，最近动过的在前
+    var tasks: [Note] { notes.filter { $0.task != nil }.sorted { $0.modified > $1.modified } }
+
     func list(_ scope: Scope) -> [Note] {
         switch scope {
         case .all, .trash, .safe: notes
+        case .tasks: tasks
         case .folder(let f): notes.filter { $0.folder == f || $0.folder.hasPrefix(f + "/") }
         case .tag(let t): notes.filter { $0.tags.contains { $0 == t || $0.hasPrefix(t + "/") } }
         }
@@ -532,9 +540,24 @@ final class Library {
             return Set(paths.filter { NSFileVersion.unresolvedConflictVersionsOfItem(at: root.appendingPathComponent($0))?.isEmpty == false })
         }.value
         conflicts = found
+        // 任务单只追加不改写，两份直接并到一起，不用人来选
+        for path in found where contents[path].flatMap(TaskInfo.init) != nil { await mergeTask(path, root) }
         #if DEBUG
         conflicts.formUnion(fakeRivals.keys)
         #endif
+    }
+
+    private func mergeTask(_ path: String, _ root: URL) async {
+        let url = root.appendingPathComponent(path)
+        // 先记下这一轮看到的是哪几份，只处理它们：合并期间又同步来的，留到下一轮
+        let others = await Task.detached { NSFileVersion.unresolvedConflictVersionsOfItem(at: url) ?? [] }.value
+        for v in others {
+            guard let text = try? String(contentsOf: v.url, encoding: .utf8),
+                  let done: Bool = try? await Core.call("task_merge", ["path": path, "other": text]), done else { return }
+            v.isResolved = true
+            try? v.remove()
+        }
+        conflicts.remove(path)
     }
 
     #if DEBUG

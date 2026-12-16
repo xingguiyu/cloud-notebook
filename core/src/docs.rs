@@ -21,6 +21,13 @@ fn default_parent(config: &Path) -> &'static str {
         crate::i18n::Lang::En => "Project Docs",
     }
 }
+/// 任务单放在项目文件夹里的哪个子文件夹
+pub fn tasks_folder(config: &Path) -> &'static str {
+    match crate::i18n::saved(config) {
+        crate::i18n::Lang::Zh => "任务",
+        crate::i18n::Lang::En => "Tasks",
+    }
+}
 const KEEP_SNAPSHOTS: usize = 50;
 /// 应用里连续编辑时，两份快照至少间隔这么久
 pub const SNAPSHOT_GAP_MS: u128 = 10 * 60 * 1000;
@@ -73,8 +80,22 @@ pub fn no_symlinks(root: &Path, rel: &str) -> Res<PathBuf> {
     Ok(p)
 }
 
-fn now_ms() -> u128 {
+pub fn now_ms() -> u128 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis())
+}
+
+/// 本地时间 `YYYY-MM-DD HH:MM:SS`
+pub fn time_of(ms: u128) -> String {
+    #[cfg(unix)]
+    {
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        let t = (ms / 1000) as libc::time_t;
+        if !unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+            return format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+        }
+    }
+    let s = (ms / 1000) % 86400;
+    format!("{} {:02}:{:02}:{:02}", date_of(ms), s / 3600, s / 60 % 60, s % 60)
 }
 
 /// 本地日期 `YYYY-MM-DD`
@@ -448,7 +469,7 @@ pub fn repo_remote(repo: &Path) -> Option<String> {
     first
 }
 
-fn folder_name(s: &str) -> String {
+pub fn folder_name(s: &str) -> String {
     let t: String = s.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '\0') || c.is_control() { '-' } else { c }).collect();
     let t = t.trim().trim_start_matches('.').trim();
     if t.is_empty() { "未命名".into() } else { t.chars().take(80).collect() }
@@ -612,6 +633,9 @@ pub struct Doc {
 fn doc_of(root: &Path, rel: &str) -> Option<Doc> {
     let file = root.join(rel);
     let md = fs::read_to_string(&file).ok()?;
+    if crate::tasks::is_task(&md) {
+        return None;
+    }
     let modified = fs::metadata(&file).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis());
     Some(Doc {
         title: title_of(&md).unwrap_or_else(|| rel.rsplit('/').next().unwrap_or(rel).trim_end_matches(".md").to_string()),
@@ -644,6 +668,14 @@ fn md_files(base: &Path, dir: &Path, out: &mut Vec<String>) {
     }
 }
 
+/// 一个文件夹下所有 Markdown 的相对路径
+pub fn markdown_in(root: &Path, folder: &str) -> Vec<String> {
+    let mut rels = vec![];
+    md_files(root, &root.join(folder), &mut rels);
+    rels
+}
+
+/// 项目文档。任务单另有自己的一套（`tasks`），不算在内
 pub fn list_docs(root: &Path, project: &Project) -> Vec<Doc> {
     let mut rels = vec![];
     md_files(root, &root.join(&project.folder), &mut rels);
@@ -690,6 +722,9 @@ pub fn set_status(root: &Path, project: &Project, rel: &str, status: &str, super
         return Err(format!("状态只能是 {}", STATUSES.join(" / ")));
     }
     let md = read_doc(root, project, rel)?;
+    if crate::tasks::is_task(&md) {
+        return Err("这是任务单，不是项目文档".into());
+    }
     let by = if status == "superseded" { superseded_by.map(|s| quote(s)) } else { None };
     write_doc(root, rel, &set(&md, &[("status", scalar(status)), ("superseded_by", by)]))?;
     doc_of(root, rel).ok_or_else(|| "写入后读取失败".into())
@@ -783,6 +818,8 @@ pub fn save_doc(root: &Path, project: &Project, new: &NewDoc) -> Res<Doc> {
             ("type", new.kind.as_deref().filter(|k| !k.is_empty()).map(|k| quote(k)).or_else(|| keep("type").map(|k| quote(&k)))),
             ("supersedes", (!supersedes.is_empty()).then(|| list_value(&supersedes))),
             ("superseded_by", None),
+            // 存文档不能存出一张任务单来：那样可以伪造别人的记录
+            ("task", None),
             ("source", new.source.as_deref().filter(|s| !s.is_empty()).map(|s| quote(s)).or_else(|| keep("source").map(|s| quote(&s)))),
             ("updated", scalar(&date_of(now_ms()))),
         ],

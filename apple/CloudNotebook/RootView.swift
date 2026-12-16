@@ -27,7 +27,7 @@ struct RootView: View {
                 }
             }
             #if DEBUG
-            .task(id: opened) { if opened { await SelfTest.run(library, editor, safe) { selection = $0 } safe: { scope = .safe; safeSelection = $0 } } }
+            .task(id: opened) { if opened { await SelfTest.run(library, editor, safe) { selection = $0 } safe: { scope = .safe; safeSelection = $0 }; if let t = library.tasks.first { scope = .tasks; selection = t.path } } }
             #endif
             .alert("出了点问题", isPresented: Binding(get: { library.problem != nil }, set: { if !$0 { library.problem = nil } })) {
                 Button("好") {}
@@ -80,7 +80,7 @@ struct RootView: View {
             } else {
                 NavigationStack {
                     list(pushes: true)
-                        .navigationDestination(item: $selection) { EditorScreen(path: $0) }
+                        .navigationDestination(item: $selection) { NoteScreen(path: $0) }
                         .navigationDestination(item: $safeSelection) { SafeDetail(id: $0) }
                 }
             }
@@ -100,6 +100,8 @@ struct RootView: View {
     private func list(pushes: Bool) -> some View {
         if scope == .safe {
             SafeListView(selection: $safeSelection, scope: $scope, pushes: pushes)
+        } else if scope == .tasks {
+            TaskListView(selection: $selection, scope: $scope, pushes: pushes)
         } else {
             NoteListView(selection: $selection, scope: $scope, pushes: pushes)
         }
@@ -111,10 +113,20 @@ struct RootView: View {
             // 换一个条目就换一个界面：上一条里点开的密码不能跟着留在下一条
             SafeDetail(id: safeSelection ?? "", listHidden: hidesList ? $listHidden : nil).id(safeSelection)
         } else if let selection, library.note(selection) != nil {
-            EditorScreen(path: selection, listHidden: hidesList ? $listHidden : nil)
+            NoteScreen(path: selection, listHidden: hidesList ? $listHidden : nil)
         } else {
             ContentUnavailableView("没有打开的笔记", systemImage: "note.text", description: Text("从左边选一篇，或者新建一篇"))
         }
+    }
+}
+
+/// 打开一篇：任务单有自己的界面，其它的进编辑器
+struct NoteScreen: View {
+    @Environment(Library.self) private var library
+    let path: String
+    var listHidden: Binding<Bool>?
+    var body: some View {
+        if library.note(path)?.task != nil { TaskScreen(path: path, listHidden: listHidden) } else { EditorScreen(path: path, listHidden: listHidden) }
     }
 }
 
@@ -126,6 +138,7 @@ struct SidebarView: View {
     var body: some View {
         List(selection: Binding(get: { scope }, set: { if let s = $0 { scope = s } })) {
             Label("全部笔记", systemImage: "tray.full").badge(library.notes.count).tag(Scope.all)
+            Label("AI 任务", systemImage: "checklist").badge(library.tasks.count { $0.task?.myTurn == true }).tag(Scope.tasks)
             if !library.folders.isEmpty {
                 Section("文件夹") {
                     ForEach(library.folders, id: \.self) { f in

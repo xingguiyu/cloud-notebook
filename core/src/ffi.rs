@@ -4,7 +4,7 @@
 //! 图片这种大块字节单独走 `cn_save_image`，不塞进 JSON。
 //! 所有函数都会读写磁盘（iCloud 上的文件还可能要等下载），不要在主线程上调。
 
-use crate::{docs, icloud, index, library, mcp, safe, sealed};
+use crate::{docs, icloud, index, library, mcp, safe, sealed, tasks};
 use serde_json::{Value, json};
 use std::ffi::{CStr, CString, c_char, c_int};
 use std::path::{Path, PathBuf};
@@ -113,6 +113,29 @@ fn dispatch(method: &str, a: &Value) -> Result<Value, String> {
             }
             to(docs::set(text(a, "content")?, &pairs))
         }
+        "task_read" => to(tasks::read(&r, text(a, "path")?)?),
+        "task_new" => {
+            let new = tasks::New { title: text(a, "title")?, brief: text(a, "brief")?, assignee: a["assignee"].as_str().unwrap_or("") };
+            let d = tasks::create(&data()?, &r, text(a, "folder")?, tasks::ME, &new)?;
+            noted(&r, &d.task.path);
+            to(d.task.path)
+        }
+        // 用户说的话、做的决定
+        "task_say" | "task_decide" => {
+            let path = text(a, "path")?;
+            let said = a["text"].as_str().unwrap_or("");
+            let act = if method == "task_say" { tasks::Act::Reply(said) } else { tasks::Act::Decide { state: text(a, "state")?, assignee: a["assignee"].as_str(), text: said } };
+            let d = tasks::act(&data()?, &r, path, tasks::ME, &act, &[])?;
+            noted(&r, path);
+            to(d)
+        }
+        // 两台设备各写了一份：把另一份并进来。合不了给 false
+        "task_merge" => {
+            let path = text(a, "path")?;
+            let done = tasks::merge_in(&data()?, &r, path, text(a, "other")?)?;
+            noted(&r, path);
+            to(done)
+        }
         "lock_status" => to(sealed::status(&r)?),
         "lock_setup" => to(sealed::setup(&r, text(a, "password")?, a["hint"].as_str().map(String::from))?),
         "lock_unlock" => to(sealed::unlock(&r, text(a, "password")?)?),
@@ -136,6 +159,14 @@ fn dispatch(method: &str, a: &Value) -> Result<Value, String> {
         }
         "safe_remove_file" => to(safe::remove_file(&r, text(a, "id")?)?),
         _ => Err(format!("没有这个方法：{method}")),
+    }
+}
+
+/// 文件不是经 `library::write` 写的：把索引补上，搜索才找得到
+fn noted(r: &Path, rel: &str) {
+    let p = r.join(rel);
+    if let Ok(s) = std::fs::read_to_string(&p) {
+        index::save_notes(&r.to_string_lossy(), &[(rel.to_string(), library::mtime(&p), s)]);
     }
 }
 

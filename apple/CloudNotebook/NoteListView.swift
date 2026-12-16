@@ -39,8 +39,10 @@ struct NoteListView: View {
                     }
                     .swipeActions(edge: .trailing) {
                         Button(role: .destructive) { remove(note) } label: { Label("删除", systemImage: "trash") }
-                        Button { toggleLock(note) } label: { Label(note.locked ? "取消加密" : "加密", systemImage: note.locked ? "lock.open" : "lock") }
-                            .tint(.indigo)
+                        if note.task == nil {
+                            Button { toggleLock(note) } label: { Label(note.locked ? "取消加密" : "加密", systemImage: note.locked ? "lock.open" : "lock") }
+                                .tint(.indigo)
+                        }
                     }
                     .contextMenu { menu(note) }
             }
@@ -93,8 +95,8 @@ struct NoteListView: View {
             if !note.folder.isEmpty { Button("笔记库根目录") { move(note, "") } }
             ForEach(library.folders.filter { $0 != note.folder }, id: \.self) { f in Button(f) { move(note, f) } }
         } label: { Label("移动到", systemImage: "folder") }
-        Button { toggleLock(note) } label: { Label(note.locked ? "取消加密" : "加密", systemImage: note.locked ? "lock.open" : "lock") }
-        if !note.locked {
+        if note.task == nil { Button { toggleLock(note) } label: { Label(note.locked ? "取消加密" : "加密", systemImage: note.locked ? "lock.open" : "lock") } }
+        if !note.locked && note.task == nil {
             Menu {
                 ForEach(DocStatus.allCases) { s in
                     Button { mark(note, s) } label: { if note.status == s { Label(s.label, systemImage: "checkmark") } else { Text(s.label) } }
@@ -150,6 +152,7 @@ struct NoteListView: View {
                     Label("正在从 iCloud 下载", systemImage: "icloud.and.arrow.down")
                 } else {
                     Text(note.modified, format: Calendar.current.isDateInToday(note.modified) ? .dateTime.hour().minute() : .dateTime.year().month().day())
+                    if let t = note.task { Text(verbatim: t.id); Text(t.state.label).foregroundStyle(t.state.color) }
                     if let s = note.status { Text(s.label).foregroundStyle(s.color) }
                     ForEach(note.tags.prefix(3), id: \.self) { Text("#" + $0) }
                 }
@@ -213,6 +216,7 @@ struct ScopeMenu: View {
         Menu {
             Picker("分类", selection: $scope) {
                 Label("全部笔记", systemImage: "tray.full").tag(Scope.all)
+                Label("AI 任务", systemImage: "checklist").tag(Scope.tasks)
                 ForEach(library.folders, id: \.self) { Label($0, systemImage: "folder").tag(Scope.folder($0)) }
             }
             if !library.tags.isEmpty {

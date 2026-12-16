@@ -10,14 +10,19 @@ enum NoteText {
         return String(text[end.upperBound...])
     }
 
-    /// 头部里的文档状态
-    static func status(of text: String) -> DocStatus? {
-        guard text.hasPrefix("---\n"), let end = text.range(of: "\n---\n") else { return nil }
-        for line in text[..<end.lowerBound].split(separator: "\n") where line.hasPrefix("status:") {
-            return DocStatus(rawValue: line.dropFirst(7).trimmingCharacters(in: CharacterSet(charactersIn: " \"'")))
+    /// 头部里的键和值
+    static func front(of text: String) -> [String: String] {
+        guard text.hasPrefix("---\n"), let end = text.range(of: "\n---\n") else { return [:] }
+        var out: [String: String] = [:]
+        for line in text[..<end.lowerBound].split(separator: "\n").dropFirst() {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            out[String(line[..<colon])] = line[line.index(after: colon)...].trimmingCharacters(in: CharacterSet(charactersIn: " \"'"))
         }
-        return nil
+        return out
     }
+
+    /// 头部里的文档状态
+    static func status(of text: String) -> DocStatus? { front(of: text)["status"].flatMap(DocStatus.init) }
 
     static func title(of text: String) -> String? {
         for line in body(of: text).split(separator: "\n") where line.hasPrefix("# ") {

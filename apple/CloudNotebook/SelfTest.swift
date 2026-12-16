@@ -260,6 +260,28 @@ enum SelfTest {
         }
 
         do {
+            // AI 任务
+            let path: String = try await Core.call("task_new", ["folder": "工作", "title": "画新图标", "brief": "三个尺寸，**不要**渐变。", "assignee": "codex"])
+            await library.rescan()
+            let t = library.note(path)
+            check("新建任务", t?.task?.id == "T-001" && t?.task?.state == .todo && t?.task?.assignee == "codex" && library.list(.tasks).count == 1, path)
+            // 模拟另一台设备上多出来的一条
+            let here = disk(path)
+            let there = here + "\n### 2026-12-16 10:00:00 · codex · progress\n\n画好了草稿\n"
+            let _: TaskDetail = try await Core.call("task_say", ["path": path, "text": "先给我看草稿"])
+            let merged: Bool = try await Core.call("task_merge", ["path": path, "other": there])
+            let d: TaskDetail = try await Core.call("task_read", ["path": path])
+            check("两边写的都在", merged && Set(d.log.map(\.by)) == ["me", "codex"] && d.brief.contains("三个尺寸"), "\(d.log)")
+            open(path)
+            await wait(2)
+            let shown = await js("document.body.innerText")
+            check("任务不进编辑器", !shown.contains("画好了草稿"))
+            let _: TaskDetail = try await Core.call("task_decide", ["path": path, "state": "review"])
+            await library.rescan()
+            check("轮到我时列表知道", library.note(path)?.task?.myTurn == true)
+        } catch { check("AI 任务", false, error.localizedDescription) }
+
+        do {
             // 历史版本
             let p = "随手记.md"
             let was = disk(p)
