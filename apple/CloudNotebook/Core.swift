@@ -2,7 +2,8 @@ import Foundation
 
 struct CoreError: LocalizedError {
     let errorDescription: String?
-    init(_ message: String) { errorDescription = message }
+    /// 核心给的错误是中文原文，在词表里有译文就换成当前语言
+    init(_ message: String) { errorDescription = Bundle.main.localizedString(forKey: message, value: message, table: nil) }
 }
 
 /// 调用共用的 Rust 核心。都在后台队列上跑：核心会读写磁盘，iCloud 上的文件还可能要等下载。

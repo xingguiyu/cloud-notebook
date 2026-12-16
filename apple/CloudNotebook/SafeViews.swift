@@ -18,7 +18,7 @@ struct SafeListView: View {
         let q = query.trimmingCharacters(in: .whitespaces)
         return safe.entries.filter { it in
             (project == nil || it.project == project)
-                && (q.isEmpty || ([it.title, it.category, it.notes, it.def.label] + it.def.fields.filter { $0.kind != "secret" && $0.kind != "totp" }.map { it[$0.key] } + it.extra.filter { !$0.secret }.map { $0.label + $0.value })
+                && (q.isEmpty || ([it.title, it.category, it.notes, it.def.name] + it.def.fields.filter { $0.kind != "secret" && $0.kind != "totp" }.map { it[$0.key] } + it.extra.filter { !$0.secret }.map { $0.label + $0.value })
                     .contains { $0.localizedCaseInsensitiveContains(q) })
         }
     }
@@ -31,7 +31,7 @@ struct SafeListView: View {
             case .open: list
             }
         }
-        .navigationTitle(safe.item(project)?.title ?? "证件夹")
+        .navigationTitle(safe.item(project)?.title ?? String(localized: "证件夹"))
         .toolbar { items }
         .task { await safe.refresh() }
         .sheet(item: $editing) { SafeEditor(item: $0, isNew: true) { selection = $0.id } }
@@ -48,7 +48,7 @@ struct SafeListView: View {
             if !starred.isEmpty { Section("常用") { ForEach(starred) { row($0) } } }
             ForEach(SafeTypes.shared.groups) { g in
                 let list = shown.filter { $0.def.group == g.id && $0.expiry == nil && !$0.favorite }
-                if !list.isEmpty { Section(g.label) { ForEach(list) { row($0) } } }
+                if !list.isEmpty { Section(g.name) { ForEach(list) { row($0) } } }
             }
         }
         #if os(iOS)
@@ -90,13 +90,13 @@ struct SafeListView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 Menu {
                     ForEach(SafeTypes.shared.groups) { g in
-                        Menu(g.label) {
+                        Menu(g.name) {
                             ForEach(SafeTypes.shared.types.filter { $0.group == g.id }) { t in
                                 Button {
                                     var it = SafeItem(type: t.id)
                                     if let project, t.id != "project" { it.project = project }
                                     editing = it
-                                } label: { Label(t.label, systemImage: t.icon) }
+                                } label: { Label(t.name, systemImage: t.icon) }
                             }
                         }
                     }
@@ -190,7 +190,7 @@ struct SafeGate: View {
     private func submit() {
         guard !busy else { return }
         message = ""
-        if (isNew || recovering) && password != again { message = "两次输入的密码不一样"; return }
+        if (isNew || recovering) && password != again { message = String(localized: "两次输入的密码不一样"); return }
         busy = true
         Task {
             defer { busy = false }
@@ -230,7 +230,7 @@ struct SafeDetail: View {
                     }
                 }
                 let fields = it.def.fields.filter { !it[$0.key].isEmpty }
-                if !fields.isEmpty { Section { ForEach(fields, id: \.key) { f in field(f.label, it[f.key], kind: f.kind, key: f.key, expiry: f.key == it.def.expiry ? it.expiry : nil) } } }
+                if !fields.isEmpty { Section { ForEach(fields, id: \.key) { f in field(f.name, it[f.key], kind: f.kind, key: f.key, expiry: f.key == it.def.expiry ? it.expiry : nil) } } }
                 if !it.extra.isEmpty { Section { ForEach(Array(it.extra.enumerated()), id: \.offset) { i, e in field(e.label, e.value, kind: e.secret ? "secret" : nil, key: "extra\(i)") } } }
                 if !files.isEmpty {
                     Section("附件") {
@@ -284,13 +284,13 @@ struct SafeDetail: View {
         if kind == "totp" {
             TimelineView(.periodic(from: .now, by: 1)) { t in
                 if let c = TOTP.code(value, at: t.date) {
-                    fieldRow("验证码", copied == key ? "已复制" : c.code.prefix(3) + " " + c.code.suffix(3), mono: true) { Text("\(c.remaining)").monospacedDigit().foregroundStyle(c.remaining <= 5 ? .red : .secondary) }
+                    fieldRow(String(localized: "验证码"), copied == key ? String(localized: "已复制") : c.code.prefix(3) + " " + c.code.suffix(3), mono: true) { Text("\(c.remaining)").monospacedDigit().foregroundStyle(c.remaining <= 5 ? .red : .secondary) }
                         .onTapGesture { copy(key, c.code, secret: true) }
-                } else { fieldRow(label, "密钥格式不对", mono: false) { EmptyView() } }
+                } else { fieldRow(label, String(localized: "密钥格式不对"), mono: false) { EmptyView() } }
             }
         } else {
             let secret = kind == "secret"
-            fieldRow(label, copied == key ? (secret ? "已复制，30 秒后清除" : "已复制") : secret && !shown.contains(key) ? "••••••••" : value, mono: secret || kind == "code") {
+            fieldRow(label, copied == key ? (secret ? String(localized: "已复制，30 秒后清除") : String(localized: "已复制")) : secret && !shown.contains(key) ? "••••••••" : value, mono: secret || kind == "code") {
                 if secret {
                     Button { shown.formSymmetricDifference([key]) } label: { Image(systemName: shown.contains(key) ? "eye.slash" : "eye") }
                         .buttonStyle(.borderless).accessibilityLabel(shown.contains(key) ? "隐藏" : "显示")
@@ -328,7 +328,7 @@ struct Thumb: View {
             }
             .frame(width: 180, height: 114)
             .clipShape(RoundedRectangle(cornerRadius: 10))
-            if let slot = file.slot { Text(slot).font(.caption).foregroundStyle(.secondary) }
+            if let slot = file.slot { Text(SafeTypes.word(slot)).font(.caption).foregroundStyle(.secondary) }
         }
         .task(id: file.id) {
             guard file.mime.hasPrefix("image/"), let data = try? await Core.safeFile(file.id) else { return }
@@ -377,7 +377,7 @@ struct FileViewer: View {
                     } else { ContentUnavailableView("这种文件不能在这里预览", systemImage: "doc", description: Text("可以导出后用别的应用打开")) }
                 } else if message.isEmpty { ProgressView() } else { ContentUnavailableView(message, systemImage: "exclamationmark.triangle") }
             }
-            .navigationTitle(file.slot ?? file.name)
+            .navigationTitle(file.slot.map(SafeTypes.word) ?? file.name)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif

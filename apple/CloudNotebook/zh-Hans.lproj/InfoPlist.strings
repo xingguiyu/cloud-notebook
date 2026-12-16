@@ -1,0 +1,2 @@
+"NSFaceIDUsageDescription" = "用面容 ID 解锁证件夹";
+"NSCameraUsageDescription" = "扫描证件和文件，加密后存进证件夹";

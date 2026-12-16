@@ -68,7 +68,7 @@ struct EditorScreen: View {
         }
         #endif
         ToolbarItemGroup(placement: .primaryAction) {
-            ShareLink(item: NoteText.body(of: text)) { Label("分享", systemImage: "square.and.arrow.up") }
+            ExportMenu(path: path)
             Button { showInfo = true } label: { Label("信息", systemImage: "info.circle") }
                 .popover(isPresented: $showInfo) { info(text).presentationCompactAdaptation(.popover) }
             Button { source.toggle() } label: {
@@ -84,7 +84,7 @@ struct EditorScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             LabeledContent("字数", value: "\(NoteText.body(of: text).filter { !$0.isWhitespace }.count)")
             LabeledContent("位置", value: path)
-            if let note { LabeledContent("修改", value: note.modified.formatted(date: .abbreviated, time: .shortened)) }
+            if let note { LabeledContent("修改时间", value: note.modified.formatted(date: .abbreviated, time: .shortened)) }
         }
         .padding()
         .frame(minWidth: 260)
@@ -135,7 +135,7 @@ struct FormatButtons: View {
         button("分隔线", "minus", "hr")
     }
 
-    private func button(_ title: String, _ icon: String, _ command: String) -> some View {
+    private func button(_ title: LocalizedStringKey, _ icon: String, _ command: String) -> some View {
         Button { editor.exec(command) } label: { Label(title, systemImage: icon) }
     }
 }

@@ -30,7 +30,7 @@ enum JSONValue: Codable, Hashable {
         case .null: NSNull()
         }
     }
-    func encode(to encoder: Encoder) throws { throw CoreError("用 any 转换") }
+    func encode(to encoder: Encoder) throws { fatalError("用 any 转换，不走 Encoder") }
 
     var string: String? { if case .string(let v) = self { v } else { nil } }
     var number: Double? { if case .number(let v) = self { v } else { nil } }
@@ -103,7 +103,7 @@ struct SafeItem: Identifiable, Hashable, Decodable {
 
     /// 列表里标题下面那行；号码和密钥打码
     var subtitle: String {
-        guard let key = def.subtitle, !self[key].isEmpty else { return def.label }
+        guard let key = def.subtitle, !self[key].isEmpty else { return def.name }
         let kind = def.fields.first { $0.key == key }?.kind
         return kind == "code" || kind == "secret" ? Self.mask(self[key]) : self[key]
     }
@@ -116,9 +116,9 @@ struct SafeItem: Identifiable, Hashable, Decodable {
     /// 没填标题时按内容起一个，规则和桌面版一致
     var autoTitle: String {
         let main = ["bank", "company", "service", "product", "kind", "name", "holder", "ssid", "host", "url"].map { self[$0] }.first { !$0.isEmpty } ?? ""
-        if type == "bankcard", !self["number"].isEmpty { return "\(self["bank"].isEmpty ? "银行卡" : self["bank"]) \(Self.mask(self["number"]))" }
-        if main.isEmpty { return def.label }
-        return main == self["name"] ? "\(main) · \(def.label)" : main
+        if type == "bankcard", !self["number"].isEmpty { return "\(self["bank"].isEmpty ? String(localized: "银行卡") : self["bank"]) \(Self.mask(self["number"]))" }
+        if main.isEmpty { return def.name }
+        return main == self["name"] ? "\(main) · \(def.name)" : main
     }
 
     enum Expiry { case expired, soon }
@@ -157,14 +157,23 @@ struct SafeItem: Identifiable, Hashable, Decodable {
 
 /// 条目类型，由 scripts/apple-templates.mjs 从桌面版的定义生成
 struct SafeType: Decodable, Identifiable, Hashable {
-    struct Field: Decodable, Hashable { let key: String; let label: String; let kind: String?; let placeholder: String? }
+    struct Field: Decodable, Hashable {
+        let key: String
+        let label: String
+        let kind: String?
+        let placeholder: String?
+        var name: String { SafeTypes.word(label) }
+        var hint: String { placeholder.map(SafeTypes.word) ?? "" }
+    }
     let id: String
     let label: String
     let group: String
     let fields: [Field]
+    /// 照片位的名字存在条目里，所以这里始终是中文原文，显示时再翻译
     let photos: [String]?
     let expiry: String?
     let subtitle: String?
+    var name: String { SafeTypes.word(label) }
 
     var icon: String {
         switch id {
@@ -192,7 +201,9 @@ struct SafeType: Decodable, Identifiable, Hashable {
 }
 
 struct SafeTypes: Decodable {
-    struct Group: Decodable, Identifiable { let id: String; let label: String }
+    struct Group: Decodable, Identifiable { let id: String; let label: String; var name: String { SafeTypes.word(label) } }
+    /// 类型、字段、照片位的名字；译文来自桌面版的词表
+    static func word(_ s: String) -> String { Bundle.main.localizedString(forKey: s, value: s, table: "SafeTypes") }
     let groups: [Group]
     let types: [SafeType]
     static let shared: SafeTypes = {
@@ -279,7 +290,7 @@ final class Safe {
     static let biometryName: String? = {
         let c = LAContext()
         guard c.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) else { return nil }
-        return switch c.biometryType { case .faceID: "面容 ID"; case .touchID: "触控 ID"; default: nil }
+        return switch c.biometryType { case .faceID: String(localized: "面容 ID"); case .touchID: String(localized: "触控 ID"); default: nil }
     }()
 
     private func setBiometric(_ on: Bool) {
@@ -297,7 +308,7 @@ final class Safe {
             q[kSecAttrAccessControl] = access
             q[kSecValueData] = Data(key.utf8)
             let s = SecItemAdd(q as CFDictionary, nil)
-            guard s == errSecSuccess else { throw CoreError("没能存进钥匙串（\(s)）") }
+            guard s == errSecSuccess else { throw CoreError(String(localized: "没能存进钥匙串（\(Int(s))）")) }
             setBiometric(true)
         } catch { problem = error.localizedDescription }
     }
@@ -309,7 +320,7 @@ final class Safe {
 
     func unlockWithBiometric() async {
         let context = LAContext()
-        context.localizedReason = "解锁证件夹"
+        context.localizedReason = String(localized: "解锁证件夹")
         var q = Self.keychain
         q[kSecReturnData] = true
         q[kSecUseAuthenticationContext] = context
@@ -327,8 +338,8 @@ final class Safe {
         case errSecUserCanceled, errSecAuthFailed: break
         case errSecItemNotFound:
             setBiometric(false)
-            problem = "指纹或面容有变动，请用主密码解锁后重新开启快速解锁"
-        default: problem = "快速解锁失败（\(status)）"
+            problem = String(localized: "指纹或面容有变动，请用主密码解锁后重新开启快速解锁")
+        default: problem = String(localized: "快速解锁失败（\(Int(status))）")
         }
     }
 }

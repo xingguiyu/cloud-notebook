@@ -1,0 +1,2 @@
+"NSFaceIDUsageDescription" = "Unlock the vault with Face ID";
+"NSCameraUsageDescription" = "Scan IDs and documents, which are encrypted and saved in the vault";

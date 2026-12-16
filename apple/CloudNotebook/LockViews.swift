@@ -58,9 +58,9 @@ struct PasswordForm: View {
             defer { busy = false }
             do {
                 if library.hasPassword {
-                    if try await library.unlock(password) { await done() } else { message = "密码不对" }
+                    if try await library.unlock(password) { await done() } else { message = String(localized: "密码不对") }
                 } else if password != again {
-                    message = "两次输入的密码不一样"
+                    message = String(localized: "两次输入的密码不一样")
                 } else {
                     recovery = try await library.setPassword(password, hint: hint)
                 }

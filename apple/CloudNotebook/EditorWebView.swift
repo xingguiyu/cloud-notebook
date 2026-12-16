@@ -21,6 +21,7 @@ final class EditorHost: NSObject, WKScriptMessageHandler {
     var linkDraft = ""
 
     @ObservationIgnored weak var library: Library?
+    @ObservationIgnored weak var settings: AppSettings?
     @ObservationIgnored private(set) lazy var view: EditorView = makeView()
     @ObservationIgnored private var ready = false
     @ObservationIgnored private var wanted: (path: String, text: String, source: Bool)?
@@ -35,6 +36,8 @@ final class EditorHost: NSObject, WKScriptMessageHandler {
         config.setURLSchemeHandler(FileSchemeHandler { Bundle.main.resourceURL?.appendingPathComponent("Editor") }, forURLScheme: "cnapp")
         config.setURLSchemeHandler(FileSchemeHandler(imagesOnly: true) { [weak self] in self?.library?.root }, forURLScheme: "vault")
         config.userContentController.add(self, name: "cn")
+        // 编辑器里的几个词（代码块的「复制」等）跟着应用的语言
+        config.userContentController.addUserScript(WKUserScript(source: "try { localStorage.setItem('lang', '\(Self.language)') } catch {}", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let v = EditorView(frame: .zero, configuration: config)
         v.navigationDelegate = self
         #if os(iOS)
@@ -61,6 +64,24 @@ final class EditorHost: NSObject, WKScriptMessageHandler {
         v.insetsChanged = { [weak self] in self?.sendInsets() }
         v.load(URLRequest(url: URL(string: "cnapp://localhost/apple/editor/index.html")!))
         return v
+    }
+
+    static let language = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true ? "zh" : "en"
+
+    func applySettings() { if ready, let s = settings { js("setPrefs", s.editorPrefs) } }
+
+    /// 导出用的完整网页
+    func html(_ path: String, _ text: String, title: String, template: String, inline: Bool) async throws -> String {
+        let r = try await view.callAsyncJavaScript("return await window.cnEditor.html(p, md, title, template, inline)", arguments: ["p": path, "md": text, "title": title, "template": template, "inline": inline], contentWorld: .page)
+        guard let s = r as? String else { throw CoreError("没能排好版") }
+        return s
+    }
+
+    /// 图片改写成 `assets/文件名` 的正文，和要带上的图片
+    func bundle(_ path: String, _ text: String) async throws -> (String, [(src: String, name: String)]) {
+        let r = try await view.callAsyncJavaScript("return window.cnEditor.bundle(p, md)", arguments: ["p": path, "md": text], contentWorld: .page) as? [String: Any]
+        guard let md = r?["markdown"] as? String, let files = r?["files"] as? [[String: String]] else { throw CoreError("没能整理好图片") }
+        return (md, files.compactMap { f in f["src"].flatMap { s in f["name"].map { (s, $0) } } })
     }
 
     /// 界面想让编辑器显示哪一篇、什么内容
@@ -141,6 +162,7 @@ final class EditorHost: NSObject, WKScriptMessageHandler {
         case "ready":
             ready = true
             (path, text, source) = (nil, nil, false)
+            applySettings()
             sendInsets()
             apply()
         case "change":
@@ -293,6 +315,8 @@ final class FileSchemeHandler: NSObject, WKURLSchemeHandler {
                 "Content-Type": type?.preferredMIMEType ?? "application/octet-stream",
                 "Content-Length": "\(data?.count ?? 0)",
                 "X-Content-Type-Options": "nosniff",
+                // 导出成单个网页时，编辑器要用脚本把图片读出来内嵌进去
+                "Access-Control-Allow-Origin": "cnapp://localhost",
             ]
             task.didReceive(HTTPURLResponse(url: url, statusCode: data == nil ? 404 : 200, httpVersion: "HTTP/1.1", headerFields: headers)!)
             task.didReceive(data ?? Data())

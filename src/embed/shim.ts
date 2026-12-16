@@ -56,6 +56,11 @@ export async function openUrl(url: string) {
   post('open-url', { url })
 }
 
+/** 存文件由原生一侧做，网页里不弹保存框 */
+export async function save() {
+  return null
+}
+
 /** 窗口归原生外壳管：网页里对窗口的操作（设主题、拖动、显示）都不用做 */
 export function getCurrentWindow() {
   return { setTheme: async () => {}, startDragging: async () => {}, toggleMaximize: async () => {}, show: async () => {} }

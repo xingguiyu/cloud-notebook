@@ -1,4 +1,5 @@
 #if DEBUG
+import PDFKit
 import SwiftUI
 import WebKit
 
@@ -28,6 +29,14 @@ enum SelfTest {
         try? png.write(to: dir.appendingPathComponent("工作/assets/1.png"))
         #endif
         return dir
+    }
+
+    private static func hasBlue(_ image: CGImage) -> Bool {
+        let (w, h) = (image.width, image.height)
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        ctx?.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return stride(from: 0, to: px.count, by: 4).filter { px[$0 + 2] > 180 && px[$0] < 120 }.count > 500
     }
 
     /// 往空的证件夹里放几个假条目
@@ -98,6 +107,16 @@ enum SelfTest {
             show(safe.items.first { $0.type == "idcard" }?.id)
             await wait(2)
             shot("now-item")
+            // 设置页放进一个临时的窗口里截
+            if let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene, let settings = editor.settings {
+                let w = UIWindow(windowScene: scene)
+                w.rootViewController = UIHostingController(rootView: NavigationStack { SettingsView() }.environment(settings).environment(library).environment(safe))
+                w.isHidden = false
+                await wait(2)
+                let image = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
+                try? image.pngData()?.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("shot-now-settings.png"))
+                print("截图 now-settings")
+            }
             return print("自测结束")
         }
         #endif
@@ -107,8 +126,11 @@ enum SelfTest {
         shot("list")
         let before = disk(first)
         open(first)
-        await wait(4)
-        print("页面：", editor.view.url?.absoluteString ?? "无", await js("document.readyState + ' ' + document.documentElement.outerHTML.slice(0, 300) + ' cn=' + typeof window.cnEditor + ' size=' + innerWidth + 'x' + innerHeight"))
+        // 冷启动时编辑器加载要多久说不准：等图片出来，最多二十秒
+        for _ in 0..<40 {
+            if await js("[...document.images].filter(i => i.naturalWidth === 600).length") == "1" { break }
+            await wait(0.5)
+        }
         check("编辑器显示正文", await js("document.body.innerText").contains("适配折叠屏"))
         check("图片显示出来", await js("[...document.images].filter(i => i.naturalWidth === 600).length") != "0", await js("[...document.images].map(i => i.src + ' ' + i.naturalWidth).join()"))
         shot("editor")
@@ -208,6 +230,42 @@ enum SelfTest {
         check("删除进回收站", item != nil && !library.notes.contains { $0.path == other })
         if let item { await library.restore(item) }
         check("从回收站恢复", library.notes.contains { $0.path == other })
+        do {
+            open(first)
+            await wait(1)
+            let text = library.text(first) ?? ""
+            func make(_ f: ExportFormat) async throws -> URL { try await Exporter.make(f, path: first, text: text, library: library, editor: editor, template: "clean") }
+            let md = try await make(.markdown)
+            check("导出 Markdown", (try? String(contentsOf: md, encoding: .utf8)) == text && md.lastPathComponent == "季度计划.md" || md.pathExtension == "md", md.lastPathComponent)
+            let html = try String(contentsOf: try await make(.html), encoding: .utf8)
+            check("导出网页，图片内嵌", html.contains("data:image/png;base64,") && html.contains("适配折叠屏") && !html.contains("vault://"))
+            let pdf = PDFDocument(url: try await make(.pdf))
+            check("导出 PDF，文字可搜索", (pdf?.pageCount ?? 0) >= 1 && pdf?.string?.contains("适配折叠屏") == true, "页数 \(pdf?.pageCount ?? -1) \(pdf?.string?.prefix(80) ?? "")")
+            check("PDF 是 A4", pdf?.page(at: 0).map { abs($0.bounds(for: .mediaBox).width - 595) < 2 } == true, "\(String(describing: pdf?.page(at: 0)?.bounds(for: .mediaBox)))")
+            // 图片画出来了没有：第一页里要有一块测试图的蓝色
+            if let page = pdf?.page(at: 0) {
+                let t = page.thumbnail(of: CGSize(width: 300, height: 424), for: .mediaBox)
+                #if os(macOS)
+                let cg = t.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                #else
+                let cg = t.cgImage
+                #endif
+                check("PDF 里有图片", cg.map(hasBlue) == true)
+                if let out = env["CN_SNAPSHOT"] { try? pdf?.dataRepresentation()?.write(to: URL(fileURLWithPath: out + ".pdf")) }
+            }
+            let zip = try await make(.zip)
+            let zipped = try Data(contentsOf: zip)
+            check("导出压缩包，带图片", zipped.starts(with: [0x50, 0x4B]) && zipped.range(of: Data("assets/1.png".utf8)) != nil && zipped.range(of: Data(".md".utf8)) != nil)
+            Exporter.clean()
+            check("导出的临时文件清掉了", !FileManager.default.fileExists(atPath: zip.path))
+            check("导出不改原文", library.text(first) == text)
+            let size = editor.settings?.fontSize ?? 16
+            editor.settings?.fontSize = 21
+            await wait(0.5)
+            check("字号设置传到编辑器", await js("getComputedStyle(document.documentElement).getPropertyValue('--doc-size')") == "21px")
+            editor.settings?.fontSize = size
+        } catch { check("导出", false, error.localizedDescription) }
+
         do {
             await safe.refresh()
             check("新笔记库里证件夹是没设置的", safe.phase == .setup)

@@ -3,6 +3,9 @@
 import { ref } from 'vue'
 import MarkdownEditor, { type FormatCommand } from '../components/MarkdownEditor.vue'
 import { bodyOf, withFront } from '../front'
+import { documentHtml } from '../docTemplates'
+import { collectImages, renderHtml } from '../export'
+import { prefs } from '../prefs'
 import { post } from './shim'
 
 const path = ref('')
@@ -64,6 +67,19 @@ const api = {
     s.setProperty('--in-bottom', `${bottom}px`)
     s.setProperty('--in-left', `${left}px`)
   },
+  /** 排版和编辑器相关的设置，字段名和桌面版的偏好一样 */
+  setPrefs(p: Partial<typeof prefs>) {
+    Object.assign(prefs, p)
+  },
+  /**
+   * 导出用：排好版的完整网页。`inline` 把图片内嵌进去，离开应用也能看；
+   * 不内嵌的给 PDF 用，图片由页面自己去加载，长笔记也不卡。
+   */
+  async html(p: string, markdown: string, title: string, template: string, inline: boolean) {
+    return documentHtml(title, await renderHtml(bodyOf(markdown), p, inline ? 'inline' : 'link'), template)
+  },
+  /** 导出用：图片改写成 `assets/文件名`，连同要一起打包的文件清单 */
+  bundle: (p: string, markdown: string) => collectImages(markdown, p),
   /** 外壳要立刻拿到最新内容（切到后台、换笔记、上锁之前） */
   flush() {
     editor.value?.commit()

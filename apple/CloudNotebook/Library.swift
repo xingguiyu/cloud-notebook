@@ -35,11 +35,11 @@ enum Sort: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .modified: "最近修改"
-        case .oldest: "最早修改"
-        case .created: "创建日期"
-        case .title: "标题"
-        case .manual: "手动（长按拖动）"
+        case .modified: String(localized: "最近修改")
+        case .oldest: String(localized: "最早修改")
+        case .created: String(localized: "创建日期")
+        case .title: String(localized: "标题")
+        case .manual: String(localized: "手动（长按拖动）")
         }
     }
 }
@@ -50,11 +50,11 @@ enum Scope: Hashable {
 
     var title: String {
         switch self {
-        case .all: "全部笔记"
+        case .all: String(localized: "全部笔记")
         case .folder(let f): (f as NSString).lastPathComponent
         case .tag(let t): "#" + t
-        case .trash: "回收站"
-        case .safe: "证件夹"
+        case .trash: String(localized: "回收站")
+        case .safe: String(localized: "证件夹")
         }
     }
 }
@@ -332,7 +332,7 @@ final class Library {
                 show(text)
                 try await Core.run("write", ["path": path, "content": text])
             } catch {
-                problem = "没能保存「\(note(path)?.title ?? path)」：\(error.localizedDescription)"
+                problem = String(localized: "没能保存「\(note(path)?.title ?? path)」：\(error.localizedDescription)")
             }
             saving[path, default: 1] -= 1
             if saving[path] == 0 { saving[path] = nil }
@@ -345,9 +345,10 @@ final class Library {
         var body = "# \n"
         if case .folder(let f) = scope { dir = f + "/" }
         if case .tag(let t) = scope { body += "\n#\(t)\n" }
-        var path = "\(dir)未命名.md"
+        let untitled = String(localized: "未命名")
+        var path = "\(dir)\(untitled).md"
         var n = 2
-        while contents[path] != nil || notes.contains(where: { $0.path == path }) { path = "\(dir)未命名 \(n).md"; n += 1 }
+        while contents[path] != nil || notes.contains(where: { $0.path == path }) { path = "\(dir)\(untitled) \(n).md"; n += 1 }
         contents[path] = body
         write(path) { body }
         return path
@@ -418,7 +419,7 @@ final class Library {
         var meta = await readMeta()
         // 文件在但读不出来（没下载完、写坏了）：不能拿空的去覆盖，桌面版的排序等信息也在里面
         if meta == nil, let root, FileManager.default.fileExists(atPath: root.appendingPathComponent(Self.metaFile).path) {
-            problem = "置顶没能保存：设置文件暂时读不到"
+            problem = String(localized: "置顶没能保存：设置文件暂时读不到")
             return
         }
         meta = meta ?? [:]
@@ -474,7 +475,7 @@ final class Library {
     func unlock(_ password: String) async throws -> Bool {
         let d = UserDefaults.standard
         let wait = d.double(forKey: "lock.until") - Date.now.timeIntervalSince1970
-        if wait > 0 { throw CoreError("输错太多次，\(Int(wait.rounded(.up))) 秒后再试") }
+        if wait > 0 { throw CoreError(String(localized: "输错太多次，\(Int(wait.rounded(.up))) 秒后再试")) }
         let ok: Bool = try await Core.call("lock_unlock", ["password": password])
         let fails = ok ? 0 : d.integer(forKey: "lock.fails") + 1
         d.set(fails, forKey: "lock.fails")

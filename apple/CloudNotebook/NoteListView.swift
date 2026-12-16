@@ -188,6 +188,7 @@ struct TrashList: View {
 struct ScopeMenu: View {
     @Environment(Library.self) private var library
     @Binding var scope: Scope
+    @State private var showSettings = false
 
     var body: some View {
         Menu {
@@ -204,7 +205,9 @@ struct ScopeMenu: View {
             Divider()
             Button { scope = .safe } label: { Label("证件夹", systemImage: "lock.shield") }
             Button { scope = .trash } label: { Label("回收站", systemImage: "trash") }
+            Button { showSettings = true } label: { Label("设置", systemImage: "gearshape") }
         } label: { Label("分类", systemImage: "line.3.horizontal") }
+        .sheet(isPresented: $showSettings) { NavigationStack { SettingsView() } }
     }
 }
 

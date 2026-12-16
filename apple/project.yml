@@ -5,6 +5,7 @@ options:
     iOS: "26.0"
     macOS: "26.0"
   createIntermediateGroups: true
+  developmentLanguage: zh-Hans
 settings:
   base:
     DEVELOPMENT_TEAM: X3444CFQHD
@@ -38,6 +39,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_KEY_NSFaceIDUsageDescription: 用面容 ID 解锁证件夹
         INFOPLIST_KEY_NSCameraUsageDescription: 扫描证件和文件，加密后存进证件夹
+        SWIFT_EMIT_LOC_STRINGS: true
         ARCHS: arm64
         # 共用的 Rust 核心（../core），由 scripts/apple-core.sh 编成静态库
         SWIFT_OBJC_BRIDGING_HEADER: CloudNotebook/Core.h

@@ -5,6 +5,7 @@ struct CloudNotebookApp: App {
     @State private var library = Library()
     @State private var editor = EditorHost()
     @State private var safe = Safe()
+    @State private var settings = AppSettings()
     @Environment(\.scenePhase) private var scenePhase
     @State private var leftAt: Date?
     @State private var opened = false
@@ -15,8 +16,12 @@ struct CloudNotebookApp: App {
                 .environment(library)
                 .environment(editor)
                 .environment(safe)
+                .environment(settings)
+                .preferredColorScheme(settings.colorScheme)
                 .task {
                     editor.library = library
+                    editor.settings = settings
+                    settings.changed = { editor.applySettings() }
                     library.changed = { if safe.phase == .open { Task { await safe.refresh() } } }
                     await library.open()
                     opened = true
@@ -25,8 +30,8 @@ struct CloudNotebookApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
-                // 离开超过五分钟，加密笔记和证件夹重新上锁
-                let long = leftAt.map { Date.now.timeIntervalSince($0) > 300 } ?? false
+                // 离开超过设定的时间，加密笔记和证件夹重新上锁
+                let long = leftAt.map { Date.now.timeIntervalSince($0) >= Double(settings.lockMinutes * 60) } ?? false
                 leftAt = nil
                 Task {
                     if long { await safe.lock(); await editor.flushAndWait(); await library.lock() }
@@ -43,6 +48,10 @@ struct CloudNotebookApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1180, height: 760)
+        #endif
+
+        #if os(macOS)
+        Settings { SettingsView().environment(library).environment(safe).environment(settings) }
         #endif
     }
 }

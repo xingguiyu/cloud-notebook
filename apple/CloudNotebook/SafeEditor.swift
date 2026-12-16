@@ -67,7 +67,7 @@ struct SafeEditor: View {
             }
             .formStyle(.grouped)
             .disabled(busy)
-            .navigationTitle((isNew ? "新建" : "编辑") + item.def.label)
+            .navigationTitle(isNew ? "新建\(item.def.name)" : "编辑\(item.def.name)")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -81,7 +81,7 @@ struct SafeEditor: View {
                 guard let p else { return }
                 work {
                     guard let d = try await p.loadTransferable(type: Data.self) else { throw CoreError("读不到这张照片") }
-                    try await add(d, name: "照片.jpg", type: p.supportedContentTypes.first ?? .jpeg)
+                    try await add(d, name: String(localized: "照片") + ".jpg", type: p.supportedContentTypes.first ?? .jpeg)
                 }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: slot.isEmpty ? [.item] : [.image, .pdf]) { r in
@@ -98,7 +98,7 @@ struct SafeEditor: View {
             .fullScreenCover(isPresented: $scanning) {
                 DocumentScanner { pages in
                     scanning = false
-                    work { for (i, p) in pages.enumerated() { try await add(p, name: "扫描\(pages.count > 1 ? " \(i + 1)" : "").jpg", type: .jpeg, slot: i == 0 ? slot : "") } }
+                    work { for (i, p) in pages.enumerated() { try await add(p, name: String(localized: "扫描件") + (pages.count > 1 ? " \(i + 1)" : "") + ".jpg", type: .jpeg, slot: i == 0 ? slot : "") } }
                 }
                 .ignoresSafeArea()
             }
@@ -121,19 +121,19 @@ struct SafeEditor: View {
     @ViewBuilder
     private func field(_ f: SafeType.Field) -> some View {
         let value = Binding(get: { item[f.key] }, set: { item[f.key] = $0 })
-        let prompt = Text(f.placeholder ?? "")
+        let prompt = Text(f.hint)
         switch f.kind {
-        case "date", "month": DateField(label: f.label, value: value, monthOnly: f.kind == "month")
-        case "multiline": LabeledField(f.label) { TextField(f.label, text: value, prompt: prompt, axis: .vertical).lineLimit(1...8) }
+        case "date", "month": DateField(label: f.name, value: value, monthOnly: f.kind == "month")
+        case "multiline": LabeledField(f.name) { TextField(f.name, text: value, prompt: prompt, axis: .vertical).lineLimit(1...8) }
         case "secret", "totp":
-            LabeledField(f.label) {
+            LabeledField(f.name) {
                 HStack {
-                    TextField(f.label, text: value, prompt: prompt).font(.body.monospaced()).plainInput()
+                    TextField(f.name, text: value, prompt: prompt).font(.body.monospaced()).plainInput()
                     if f.key == "password" { Button { item[f.key] = randomPassword() } label: { Image(systemName: "dice") }.buttonStyle(.borderless).accessibilityLabel("生成强密码") }
                 }
             }
-        case "code", "url": LabeledField(f.label) { TextField(f.label, text: value, prompt: prompt).plainInput() }
-        default: LabeledField(f.label) { TextField(f.label, text: value, prompt: prompt) }
+        case "code", "url": LabeledField(f.name) { TextField(f.name, text: value, prompt: prompt).plainInput() }
+        default: LabeledField(f.name) { TextField(f.name, text: value, prompt: prompt) }
         }
     }
 
@@ -142,7 +142,7 @@ struct SafeEditor: View {
         if let f = item.files.first(where: { $0.slot == name }) {
             HStack { Thumb(file: f); Spacer(); removeButton(f) }
         } else {
-            addMenu(name) { Label("添加\(name)", systemImage: "camera") }
+            addMenu(name) { Label("添加\(SafeTypes.word(name))", systemImage: "camera") }
         }
     }
 
@@ -158,7 +158,7 @@ struct SafeEditor: View {
 
     private func removeButton(_ f: SafeFile) -> some View {
         Button(role: .destructive) { item.files.removeAll { $0.id == f.id } } label: { Image(systemName: "minus.circle.fill") }
-            .buttonStyle(.borderless).foregroundStyle(.red).accessibilityLabel("移除\(f.slot ?? f.name)")
+            .buttonStyle(.borderless).foregroundStyle(.red).accessibilityLabel("移除\(f.slot.map(SafeTypes.word) ?? f.name)")
     }
 
     private func work(_ f: @escaping @MainActor () async throws -> Void) {
