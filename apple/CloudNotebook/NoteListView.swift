@@ -121,6 +121,7 @@ struct NoteListView: View {
         let content = VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 5) {
                 if note.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.orange) }
+                if note.conflicted { Image(systemName: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.yellow).accessibilityLabel("有两个版本") }
                 if note.locked { Image(systemName: "lock.fill").font(.caption2).foregroundStyle(.secondary) }
                 Text(note.title).font(.headline).lineLimit(1)
             }

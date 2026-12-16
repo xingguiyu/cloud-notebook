@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 其余的键由 project.yml 里的 INFOPLIST_KEY_* 生成，编译时合并进来 -->
+	<!-- 让笔记库在「文件」应用和访达的 iCloud 云盘里看得见。桌面版没有 iCloud 权限，靠这个才能和手机共用同一个文件夹 -->
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.com.qxsclass.cloudnotebook</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>Cloud Notebook</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>Any</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

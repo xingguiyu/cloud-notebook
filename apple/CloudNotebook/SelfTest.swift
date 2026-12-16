@@ -231,6 +231,44 @@ enum SelfTest {
         if let item { await library.restore(item) }
         check("从回收站恢复", library.notes.contains { $0.path == other })
         do {
+            // 历史版本
+            let p = "随手记.md"
+            let was = disk(p)
+            library.save(p, markdown: "# 随手记\n\n改过了\n")
+            await wait()
+            let v = await library.history(p)
+            check("改动留下历史版本", v.count == 1, "\(v.count)")
+            let d = DiffView.compare("甲\n乙\n丙", "甲\n丁\n丙")
+            check("逐行对比", d.map(\.text) == ["甲", "乙", "丁", "丙"] && d[1].kind == .removed && d[2].kind == .added, "\(d)")
+            let moved = await library.move(p, to: "读书")
+            check("移动后历史还在", await library.history(moved).count == 1)
+            await library.restoreVersion(moved, v[0].id)
+            check("恢复旧版本", disk(moved) == was && library.text(moved) == was)
+            let back = await library.history(moved)
+            let kept = await library.historyText(moved, back[0].id) ?? ""
+            check("恢复前的内容也留着", back.count == 2 && kept.contains("改过了"), "\(back.count)")
+
+            // 两台设备同时改
+            func rival(_ t: String) -> [Library.Rival] { [.init(id: 0, device: "另一台", date: .now, text: t)] }
+            library.fakeRivals[moved] = rival("# 随手记\n\n另一台写的\n")
+            await library.rescan()
+            check("列表标出冲突", library.note(moved)?.conflicted == true)
+            await library.settle(moved, .use(library.fakeRivals[moved]![0]))
+            check("用另一份", disk(moved).contains("另一台写的") && library.note(moved)?.conflicted == false)
+            var all = ""
+            for h in await library.history(moved) { all += await library.historyText(moved, h.id) ?? "" }
+            check("没选的进历史", all.contains("买牛奶"))
+            library.fakeRivals[moved] = rival("第三份内容")
+            await library.settle(moved, .keepCurrent)
+            let latest = await library.history(moved)[0].id
+            let third = await library.historyText(moved, latest)
+            check("用现在这份，另一份进历史", disk(moved).contains("另一台写的") && third == "第三份内容")
+            library.fakeRivals[moved] = rival("第四份内容")
+            await library.settle(moved, .keepBoth)
+            check("两份都留", disk("读书/随手记 2.md") == "第四份内容" && disk(moved).contains("另一台写的"))
+        }
+
+        do {
             open(first)
             await wait(1)
             let text = library.text(first) ?? ""

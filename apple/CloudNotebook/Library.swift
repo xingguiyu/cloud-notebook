@@ -15,6 +15,8 @@ struct Note: Identifiable, Hashable {
     var locked: Bool
     /// 正文还没读到（多半还在 iCloud 上没下载完）
     var missing: Bool
+    /// 两台设备同时改过，系统留下了不止一个版本，等用户选
+    var conflicted = false
 
     var id: String { path }
     var folder: String { (path as NSString).deletingLastPathComponent }
@@ -101,6 +103,8 @@ final class Library {
     var sort = Sort(rawValue: UserDefaults.standard.string(forKey: "sort") ?? "") ?? .modified {
         didSet { UserDefaults.standard.set(sort.rawValue, forKey: "sort"); arrange() }
     }
+    /// 有冲突的笔记
+    private var conflicts: Set<String> = []
     /// 有保存还没写完的笔记：重新扫描时以内存里的为准
     private var saving: [String: Int] = [:]
     private var scanning = false
@@ -199,6 +203,7 @@ final class Library {
                     diskModified[f.path] = f.modified
                 }
             }
+            await findConflicts(files.map(\.path))
             await loadPins()
             rebuild(tree)
             changed?()
@@ -222,6 +227,7 @@ final class Library {
         // 刚新建、还没落盘的笔记先留着
         let have = Set(next.map(\.path))
         next += notes.filter { saving[$0.path] != nil && !have.contains($0.path) }
+        for i in next.indices where conflicts.contains(next[i].path) { next[i].conflicted = true }
         notes = next
         arrange()
     }
@@ -319,7 +325,8 @@ final class Library {
         let pin = pinned.contains(path)
         func show(_ text: String) {
             let i = notes.firstIndex { $0.path == path }
-            let n = Self.describe(path, text, modified: .now, created: i.map { notes[$0].created } ?? .now, pinned: pin)
+            var n = Self.describe(path, text, modified: .now, created: i.map { notes[$0].created } ?? .now, pinned: pin)
+            n.conflicted = conflicts.contains(path)
             if let i { notes[i] = n } else { notes.append(n) }
             arrange()
         }
@@ -454,6 +461,134 @@ final class Library {
 
     func deleteForever(_ item: TrashItem) async {
         do { try await Core.run("delete_forever", ["id": item.id]) } catch { problem = error.localizedDescription }
+    }
+
+    // MARK: 历史版本。存在笔记库的 .history 里，和桌面版共用；加密笔记不留历史
+
+    struct Version: Decodable, Identifiable, Hashable {
+        let id: String
+        let size: Int
+        var date: Date { Date(timeIntervalSince1970: (Double(id) ?? 0) / 1000) }
+    }
+
+    func history(_ path: String) async -> [Version] { (try? await Core.call("history_list", ["path": path])) ?? [] }
+    func historyText(_ path: String, _ id: String) async -> String? { try? await Core.call("history_read", ["path": path, "id": id]) }
+
+    /// 恢复到某个版本。现在的内容会先存成一个历史版本，所以恢复错了还能再恢复回来
+    func restoreVersion(_ path: String, _ id: String) async {
+        do {
+            while saving[path] != nil { try await Task.sleep(for: .milliseconds(50)) }
+            let text: String = try await Core.call("history_restore", ["path": path, "id": id])
+            contents[path] = text
+            await rescan()
+        } catch { problem = error.localizedDescription }
+    }
+
+    // MARK: 两台设备同时改了同一篇
+
+    /// iCloud 遇到这种情况会自己挑一份当现在的版本，另一份留着等应用处理。不处理就永远没人知道它存在
+    struct Rival: Identifiable {
+        let id: Int
+        let device: String
+        let date: Date
+        let text: String
+    }
+
+    private func findConflicts(_ paths: [String]) async {
+        guard let root, usingICloud else {
+            #if DEBUG
+            conflicts = Set(fakeRivals.keys)
+            #endif
+            return
+        }
+        let found = await Task.detached { () -> Set<String> in
+            // 证件夹的条目不用人来选：每条都带修改时间，把另一份放到旁边，核心读列表时会留较新的那份
+            let safe = root.appendingPathComponent(".cloudnotebook/safe/items")
+            for f in (try? FileManager.default.contentsOfDirectory(at: safe, includingPropertiesForKeys: nil)) ?? [] where f.pathExtension == "json" {
+                let rivals = NSFileVersion.unresolvedConflictVersionsOfItem(at: f) ?? []
+                for (i, v) in rivals.enumerated() {
+                    let beside = f.deletingPathExtension().appendingPathExtension("rival\(i).json")
+                    if (try? FileManager.default.copyItem(at: v.url, to: beside)) != nil { v.isResolved = true }
+                }
+                if !rivals.isEmpty, rivals.allSatisfy(\.isResolved) { try? NSFileVersion.removeOtherVersionsOfItem(at: f) }
+            }
+            return Set(paths.filter { NSFileVersion.unresolvedConflictVersionsOfItem(at: root.appendingPathComponent($0))?.isEmpty == false })
+        }.value
+        conflicts = found
+        #if DEBUG
+        conflicts.formUnion(fakeRivals.keys)
+        #endif
+    }
+
+    #if DEBUG
+    /// 自测用：真的冲突只有两台设备连着 iCloud 才会出现，造不出来
+    var fakeRivals: [String: [Rival]] = [:]
+    #endif
+
+    /// 另外的那几份。加密笔记要先解锁才看得到内容
+    func rivals(_ path: String) async -> [Rival] {
+        #if DEBUG
+        if let f = fakeRivals[path] { return f }
+        #endif
+        guard let root else { return [] }
+        let url = root.appendingPathComponent(path)
+        let raw = await Task.detached {
+            (NSFileVersion.unresolvedConflictVersionsOfItem(at: url) ?? []).enumerated().map { i, v in
+                Rival(id: i, device: v.localizedNameOfSavingComputer ?? "", date: v.modificationDate ?? .distantPast, text: (try? String(contentsOf: v.url, encoding: .utf8)) ?? "")
+            }
+        }.value
+        var out: [Rival] = []
+        for r in raw {
+            guard r.text.contains(NoteText.lockedMark) else { out.append(r); continue }
+            if let plain: String = try? await Core.call("unseal", ["envelope": r.text]) { out.append(Rival(id: r.id, device: r.device, date: r.date, text: plain)) }
+        }
+        return out
+    }
+
+    enum Verdict { case keepCurrent, use(Rival), keepBoth }
+
+    /// 用户选好了。没选中的那份也不直接丢：普通笔记存进历史版本，加密笔记另存成一篇
+    func settle(_ path: String, _ verdict: Verdict) async {
+        guard let root, let current = text(path) else { return }
+        let others = await rivals(path)
+        let locked = contents[path]?.contains(NoteText.lockedMark) == true
+        do {
+            func beside(_ text: String) async throws {
+                let base = (path as NSString).deletingPathExtension
+                var to = "\(base) 2.md"
+                var n = 3
+                while contents[to] != nil { to = "\(base) \(n).md"; n += 1 }
+                let body: String = locked ? try await Core.call("seal", ["markdown": text]) : text
+                try await Core.run("write", ["path": to, "content": body])
+            }
+            func shelve(_ text: String) async throws {
+                if locked { try await beside(text) } else { try await Core.run("snapshot_now", ["path": path, "content": text]) }
+            }
+            switch verdict {
+            case .keepCurrent: for o in others { try await shelve(o.text) }
+            case .keepBoth: for o in others { try await beside(o.text) }
+            case .use(let r):
+                try await shelve(current)
+                for o in others where o.id != r.id { try await shelve(o.text) }
+                save(path, markdown: r.text)
+                while saving[path] != nil { try await Task.sleep(for: .milliseconds(50)) }
+                // 选中的这份也要确认真的写进文件了，系统那边才能放手
+                let disk: String = try await Core.call("read", ["path": path])
+                let wrote: String = locked ? try await Core.call("unseal", ["envelope": disk]) : disk
+                guard wrote == r.text else { throw CoreError("没能换成另一份，两份都还在") }
+            }
+            // 前面都存好了，才告诉系统处理完了：它会把另外的版本删掉
+            let url = root.appendingPathComponent(path)
+            try await Task.detached {
+                for v in NSFileVersion.unresolvedConflictVersionsOfItem(at: url) ?? [] { v.isResolved = true }
+                try NSFileVersion.removeOtherVersionsOfItem(at: url)
+            }.value
+            conflicts.remove(path)
+            #if DEBUG
+            fakeRivals[path] = nil
+            #endif
+            await rescan()
+        } catch { problem = error.localizedDescription }
     }
 
     // MARK: 加密笔记

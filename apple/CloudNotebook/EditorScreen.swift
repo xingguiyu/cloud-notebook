@@ -12,6 +12,8 @@ struct EditorScreen: View {
     var listHidden: Binding<Bool>?
     @State private var source = false
     @State private var showInfo = false
+    @State private var showHistory = false
+    @State private var settling = false
     @State private var picked: PhotosPickerItem?
 
     private var note: Note? { library.note(path) }
@@ -49,6 +51,14 @@ struct EditorScreen: View {
         if let text {
             EditorWebView(path: path, text: text, source: source)
                 .ignoresSafeArea(.container)
+                .overlay(alignment: .bottom) {
+                    if note?.conflicted == true {
+                        Button { settling = true } label: { Label("这篇在两台设备上都改过，点这里选", systemImage: "exclamationmark.triangle.fill") }
+                            .buttonStyle(.glassProminent).tint(.orange).padding(.bottom, 12)
+                    }
+                }
+                .sheet(isPresented: $settling) { ConflictSheet(path: path) }
+                .sheet(isPresented: $showHistory) { HistorySheet(path: path) }
                 // 切换应用时系统会给界面拍快照：别把加密笔记的内容拍进去
                 .overlay { if note?.locked == true && scenePhase != .active { Rectangle().fill(.background).ignoresSafeArea() } }
         } else if note?.missing == true {
@@ -85,6 +95,7 @@ struct EditorScreen: View {
             LabeledContent("字数", value: "\(NoteText.body(of: text).filter { !$0.isWhitespace }.count)")
             LabeledContent("位置", value: path)
             if let note { LabeledContent("修改时间", value: note.modified.formatted(date: .abbreviated, time: .shortened)) }
+            if note?.locked == false { Button("历史版本…") { showInfo = false; showHistory = true } }
         }
         .padding()
         .frame(minWidth: 260)

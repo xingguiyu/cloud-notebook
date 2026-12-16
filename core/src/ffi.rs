@@ -55,6 +55,14 @@ fn dispatch(method: &str, a: &Value) -> Result<Value, String> {
         "find" => to(index::find(text(a, "query")?)?),
         "history_list" => to(docs::history_list(&r, text(a, "path")?)?),
         "history_read" => to(docs::history_read(&r, text(a, "path")?, text(a, "id")?)?),
+        "history_restore" => {
+            let path = text(a, "path")?;
+            let content = docs::history_restore(&r, path, text(a, "id")?)?;
+            index::save_notes(&r.to_string_lossy(), &[(path.to_string(), library::mtime(&r.join(path)), content.clone())]);
+            to(content)
+        }
+        // 立刻留一份历史，不管离上一份多久
+        "snapshot_now" => to(docs::snapshot(&r, text(a, "path")?, text(a, "content")?, 0)?),
         "lock_status" => to(sealed::status(&r)?),
         "lock_setup" => to(sealed::setup(&r, text(a, "password")?, a["hint"].as_str().map(String::from))?),
         "lock_unlock" => to(sealed::unlock(&r, text(a, "password")?)?),

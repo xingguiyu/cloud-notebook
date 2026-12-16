@@ -15,7 +15,8 @@
     "ios:install": "./scripts/ios-install.sh",
     "ios:log": "./scripts/ios-debug-log.sh",
     "apple:install": "./scripts/apple-install.sh",
-    "editor:build": "vite build -c vite.editor.config.ts"
+    "editor:build": "vite build -c vite.editor.config.ts",
+    "apple:archive": "./scripts/apple-archive.sh"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",

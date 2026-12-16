@@ -266,3 +266,21 @@
 "索引库不可用" = "Search isn’t available right now";
 "空指针" = "Internal error";
 "内部错误" = "Internal error";
+
+/* 历史版本和冲突 */
+"历史版本" = "Version History";
+"历史版本…" = "Version History…";
+"还没有历史版本" = "No Versions Yet";
+"改动一篇笔记时会自动留下之前的内容，最多五十份" = "Earlier content is kept automatically as you edit, up to 50 versions";
+"绿色是恢复后会回来的内容，红色是会去掉的" = "Green comes back when you restore, red goes away";
+"有两个版本" = "Has two versions";
+"这篇在两台设备上都改过，点这里选" = "Changed on Two Devices. Tap to Choose.";
+"选一个版本" = "Choose a Version";
+"另一台设备" = "another device";
+"另一份来自%@，%@。绿色是那份多出来的，红色是那份没有的。" = "The other version is from %1$@, %2$@. Green is only in that version, red is missing from it.";
+"两份都留" = "Keep Both";
+"用现在这份" = "Keep This One";
+"用另一份" = "Use the Other";
+"没选的那份会存进历史版本，不会丢。" = "The version you don’t choose is saved in Version History.";
+"以后再说" = "Later";
+"没能换成另一份，两份都还在" = "Couldn’t switch to the other version. Both are still there.";

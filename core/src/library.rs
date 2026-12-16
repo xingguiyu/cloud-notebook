@@ -230,6 +230,8 @@ pub fn rename(r: &Path, from: &str, to: &str) -> Result<(), String> {
     }
     fs::rename(resolve(r, from)?, dest).map_err(|e| e.to_string())?;
     carry_images(r, from, to);
+    // 历史版本跟着走：不然改个名字，以前的版本就找不到了，还会被之后同名的新笔记继承
+    crate::docs::history_moved(r, from, to);
     Ok(())
 }
 
@@ -477,6 +479,21 @@ pub fn really_changed(seen: &mut std::collections::HashMap<PathBuf, (std::time::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_follows_a_rename() {
+        let _turn = crate::index::TEST_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let root = std::env::temp_dir().join(format!("cn-rename-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("b")).unwrap();
+        fs::write(root.join("a.md"), "第一版").unwrap();
+        write(&root, "a.md", "第二版").unwrap();
+        rename(&root, "a.md", "b/新名字.md").unwrap();
+        let old = crate::docs::history_list(&root, "b/新名字.md").unwrap();
+        assert_eq!(crate::docs::history_read(&root, "b/新名字.md", &old[0].id).unwrap(), "第一版");
+        assert!(crate::docs::history_list(&root, "a.md").unwrap().is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn copy_dir_resumes_without_overwriting() {

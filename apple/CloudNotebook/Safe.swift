@@ -225,6 +225,8 @@ final class Safe {
     private(set) var hint = ""
     private(set) var items: [SafeItem] = []
     var problem: String?
+    /// 上过几次锁
+    @ObservationIgnored private var locks = 0
 
     /// 项目本身也是一种条目，单独列
     var entries: [SafeItem] { items.filter { $0.type != "project" } }
@@ -233,12 +235,16 @@ final class Safe {
 
     /// 打开证件夹、或者笔记库有变化时调用
     func refresh() async {
+        let round = locks
         do {
             let s: Status = try await Core.call("safe_status")
+            let list: [SafeItem] = s.unlocked ? try await Core.call("safe_list") : []
+            // 读的这会儿上了锁：读到的东西作废，不能把解密后的条目又放回内存
+            guard round == locks else { return }
             hint = s.hint
-            if s.unlocked { items = try await Core.call("safe_list") } else { items = [] }
+            items = list
             phase = !s.exists ? .setup : s.unlocked ? .open : .locked
-        } catch { problem = error.localizedDescription }
+        } catch { if round == locks { problem = error.localizedDescription } }
     }
 
     /// 返回恢复密钥，只有这一次能看到
@@ -256,6 +262,7 @@ final class Safe {
 
     func lock() async {
         guard phase == .open else { return }
+        locks += 1
         items = []
         phase = .locked
         try? await Core.run("safe_lock")
